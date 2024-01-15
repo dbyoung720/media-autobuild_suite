@@ -31,6 +31,17 @@ set "TERM=xterm-256color"
 setlocal
 set instdir=%CD%
 
+if %PROCESSOR_ARCHITECTURE%==x86 if NOT DEFINED PROCESSOR_ARCHITEW6432 (
+    echo ----------------------------------------------------------------------
+    echo. 32-bit host machine and OS are no longer supported by the suite
+    echo. nor upstream for building.
+    echo. Please consider either moving to a 64-bit machine and OS or use
+    echo. a 64-bit machine to compile the binaries you need.
+    pause
+    exit
+)
+
+
 if not exist %instdir% (
     echo ----------------------------------------------------------------------
     echo. You have probably run the script in a path with spaces.
@@ -42,9 +53,9 @@ if not exist %instdir% (
     exit
 )
 
-if not ["%instdir:~60,1%"]==[""] (
+if not ["%instdir:~32,1%"]==[""] (
     echo -------------------------------------------------------------------------------
-    echo. The total filepath to the suite seems too large ^(larger than 60 characters^):
+    echo. The total filepath to the suite seems too large (larger than 32 characters^):
     echo. %instdir%
     echo. Some packages might fail building because of it.
     echo. Please move the suite directory closer to the root of your drive and maybe
@@ -72,30 +83,30 @@ do if %%f lss 4 (
     where lib.exe || ^
     where cl.exe || ^
     if DEFINED VSINSTALLDIR cd .
-) >nul 2>&1 && goto MSVCINSTALLED
-goto MSVCNOTINSTALLED
-:MSVCINSTALLED
-echo ----------------------------------------------------------------------
-echo. You are running in a MSVC environment ^(cl.exe or lib.exe detected^)
-echo. This is not supported.
-echo. Please run the script through a normal cmd.exe some other way.
-echo.
-echo. Detected Paths:
-where lib.exe 2>nul
-where cl.exe 2>nul
-echo %VSINSTALLDIR%
-pause
-exit
-:MSVCNOTINSTALLED
+) >nul 2>&1 && (
+    rem MSVCINSTALLED
+    echo ----------------------------------------------------------------------
+    echo. You are running in a MSVC environment (cl.exe or lib.exe detected^)
+    echo. This is not supported.
+    echo. Please run the script through a normal cmd.exe some other way.
+    echo.
+    echo. Detected Paths:
+    where lib.exe 2>nul
+    where cl.exe 2>nul
+    echo %VSINSTALLDIR%
+    pause
+    exit
+)
 
 set build=%instdir%\build
 if not exist %build% mkdir %build%
 
-set msyspackages=asciidoc autoconf automake-wrapper autogen bison diffstat dos2unix help2man ^
-intltool libtool patch python xmlto make zip unzip git subversion wget p7zip mercurial man-db ^
-gperf winpty texinfo gyp-git doxygen autoconf-archive itstool ruby mintty flex
+set msyspackages=asciidoc autoconf-wrapper automake-wrapper autogen base bison diffstat dos2unix filesystem help2man ^
+intltool libtool patch python xmlto make zip unzip git subversion wget p7zip man-db ^
+gperf winpty texinfo gyp doxygen autoconf-archive itstool ruby mintty flex msys2-runtime
 
-set mingwpackages=cmake dlfcn libpng gcc nasm pcre tools-git yasm ninja pkg-config meson ccache jq
+set mingwpackages=cmake dlfcn libpng gcc nasm pcre tools-git yasm ninja pkgconf meson ccache jq ^
+clang binutils
 
 :: built-ins
 set ffmpeg_options_builtin=--disable-autodetect amf bzlib cuda cuvid d3d11va dxva2 ^
@@ -103,26 +114,27 @@ iconv lzma nvenc schannel zlib sdl2 ffnvcodec nvdec cuda-llvm
 
 :: common external libs
 set ffmpeg_options_basic=gmp libmp3lame libopus libvorbis libvpx libx264 libx265 ^
-libdav1d --disable-debug
+libdav1d libaom --disable-debug libfdk-aac
 
 :: options used in zeranoe builds and not present above
 set ffmpeg_options_zeranoe=fontconfig gnutls libass libbluray libfreetype ^
 libmfx libmysofa libopencore-amrnb libopencore-amrwb libopenjpeg libsnappy ^
-libsoxr libspeex libtheora libtwolame libvidstab libvo-amrwbenc libwavpack ^
+libsoxr libspeex libtheora libtwolame libvidstab libvo-amrwbenc ^
 libwebp libxml2 libzimg libshine gpl openssl libtls avisynth mbedtls libxvid ^
-libaom libopenmpt version3
+libopenmpt version3 librav1e libsrt libgsm libvmaf libsvtav1
 
 :: options also available with the suite
-set ffmpeg_options_full=chromaprint decklink frei0r libbs2b libcaca ^
-libcdio libfdk-aac libflite libfribidi libgme libgsm libilbc libsvthevc libsvtav1 ^
-libkvazaar libmodplug librtmp librubberband #libssh libtesseract libxavs libzmq ^
-libzvbi openal libvmaf libcodec2 libsrt ladspa #librav1e #vapoursynth #liblensfun
+set ffmpeg_options_full=chromaprint decklink frei0r libaribb24 libbs2b libcaca ^
+libcdio libflite libfribidi libgme libilbc libsvthevc ^
+libsvtvp9 libkvazaar libmodplug librist librtmp librubberband #libssh ^
+libtesseract libxavs libzmq libzvbi openal libcodec2 ladspa #vapoursynth #liblensfun ^
+libglslang vulkan libdavs2 libxavs2 libuavs3d libplacebo libjxl
 
 :: options also available with the suite that add shared dependencies
 set ffmpeg_options_full_shared=opencl opengl cuda-nvcc libnpp libopenh264
 
 :: built-ins
-set mpv_options_builtin=#cplayer #manpage-build #lua #javascript #libass ^
+set mpv_options_builtin=#cplayer #manpage-build #lua #javascript ^
 #libbluray #uchardet #rubberband #lcms2 #libarchive #libavdevice ^
 #shaderc #spirv-cross #d3d11 #jpeg #vapoursynth #vulkan #libplacebo
 
@@ -133,53 +145,43 @@ set mpv_options_basic=--disable-debug-build "--lua=luajit"
 set mpv_options_full=dvdnav cdda #egl-angle #html-build ^
 #pdf-build libmpv-shared openal sdl2 #sdl2-gamepad #sdl2-audio #sdl2-video
 
-set iniOptions=msys2Arch arch license2 vpx2 x2643 x2652 other265 flac fdkaac mediainfo ^
+set iniOptions=arch license2 vpx2 x2643 x2652 other265 flac fdkaac mediainfo ^
 soxB ffmpegB2 ffmpegUpdate ffmpegChoice mp4box rtmpdump mplayer2 mpv cores deleteSource ^
-strip pack logging bmx standalone updateSuite aom faac ffmbc curl cyanrip2 redshift rav1e ^
-ripgrep dav1d vvc jq dssim avs2 timeStamp noMintty ccache svthevc svtav1 svtvp9 xvc jo
+strip pack logging bmx standalone updateSuite aom faac exhale ffmbc curl cyanrip2 ^
+rav1e ripgrep dav1d libavif vvc uvg266 jq dssim avs2 dovitool hdr10plustool ^
+timeStamp noMintty ccache svthevc svtav1 svtvp9 xvc jo vlc CC jpegxl vvenc vvdec ffmpegPath
+@rem re-add autouploadlogs if we find some way to upload to github directly instead
 
-set previousOptions=0
-set msys2ArchINI=0
+set deleteIni=0
 set ini=%build%\media-autobuild_suite.ini
 
-if exist %ini% GOTO checkINI
-:selectmsys2Arch
-set deleteIni=1
+rem Set all INI options to 0
+for %%a in (%iniOptions%) do set %%aINI=0
 
-if %PROCESSOR_ARCHITECTURE%==x86 if NOT DEFINED PROCESSOR_ARCHITEW6432 set msys2Arch=1
-if NOT DEFINED msys2Arch set msys2Arch=2
+if exist %ini% (
+    rem Set INI options to what's found in the inifile
+    echo.foreach ($option in $env:iniOptions.split(" "^)^) { ^
+        $m = Select-String -Path $env:ini -CaseSensitive -SimpleMatch -Pattern $option; ^
+        if ($null -ne $m^) { ^
+            Write-Output "set `"${option}INI^=$($m.Line.Split("="^, 2^)[1]^)`"" ^
+        } else { ^
+            Write-Output "set `"${option}INI^=0^`"" ^
+        } ^
+    } | powershell -NoProfile -Command - > %build%\options.bat
+    call %build%\options.bat
+    del %build%\options.bat
+) else set deleteIni=1
 
-(
-    echo.[compiler list]
-    echo.msys2Arch=%msys2Arch%
-)>"%ini%"
+setlocal EnableDelayedExpansion
+rem Check if any of the *INI options are still unset (0)
+for %%a in (%iniOptions%) do if [0]==[!%%aINI!] set deleteIni=1 && goto :endINIcheck
+:endINIcheck
+endlocal & set deleteIni=%deleteIni%
 
-if %previousOptions%==0 for %%a in (%iniOptions%) do set %%aINI=0
-set msys2ArchINI=%msys2Arch%
-
-GOTO systemVars
-
-:checkINI
-set deleteIni=0
-for %%a in (%iniOptions%) do (
-    for /F "tokens=2 delims==" %%b in ('findstr %%a %ini%') do set %%aINI=%%b
-    if not defined %%aINI (
-        set %%aINI=0
-        set deleteIni=1
-    )
-)
-if %deleteINI%==1 (
-    del %ini%
-    set previousOptions=1
-    GOTO selectmsys2Arch
-)
-
-:systemVars
-set msys2Arch=%msys2ArchINI%
-if %msys2Arch%==1 ( set "msys2=msys32" ) else set "msys2=msys64"
+if %deleteINI%==1 echo.[compiler list] >"%ini%"
 
 :selectSystem
-if %archINI%==0 (
+if [0]==[%archINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -194,23 +196,14 @@ if %archINI%==0 (
 ) else set buildEnv=%archINI%
 
 if "%buildEnv%"=="" GOTO selectSystem
-if %buildEnv%==1 (
-    set "build32=yes"
-    set "build64=yes"
-)
-if %buildEnv%==2 (
-    set "build32=yes"
-    set "build64=no"
-)
-if %buildEnv%==3 (
-    set "build32=no"
-    set "build64=yes"
-)
+if %buildEnv%==1 set "build32=yes" && set "build64=yes"
+if %buildEnv%==2 set "build32=yes" && set "build64=no"
+if %buildEnv%==3 set "build32=no" && set "build64=yes"
 if %buildEnv% GTR 3 GOTO selectSystem
 if %deleteINI%==1 echo.arch=^%buildEnv%>>%ini%
 
 :ffmpeglicense
-if %license2INI%==0 (
+if [0]==[%license2INI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -248,7 +241,7 @@ if %ffmpegLicense% GTR 5 GOTO ffmpeglicense
 if %deleteINI%==1 echo.license2=^%ffmpegLicense%>>%ini%
 
 :standalone
-if %standaloneINI%==0 (
+if [0]==[%standaloneINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -269,7 +262,7 @@ if %buildstandalone% GTR 2 GOTO standalone
 if %deleteINI%==1 echo.standalone=^%buildstandalone%>>%ini%
 
 :vpx
-if %vpx2INI%==0 (
+if [0]==[%vpx2INI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -291,7 +284,7 @@ if %buildvpx% GTR 2 GOTO vpx
 if %deleteINI%==1 echo.vpx2=^%buildvpx%>>%ini%
 
 :aom
-if %aomINI%==0 (
+if [0]==[%aomINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -313,7 +306,7 @@ if %buildaom% GTR 2 GOTO aom
 if %deleteINI%==1 echo.aom=^%buildaom%>>%ini%
 
 :rav1e
-if %rav1eINI%==0 (
+if [0]==[%rav1eINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -333,7 +326,7 @@ if %buildrav1e% GTR 2 GOTO rav1e
 if %deleteINI%==1 echo.rav1e=^%buildrav1e%>>%ini%
 
 :dav1d
-if %dav1dINI%==0 (
+if [0]==[%dav1dINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -354,8 +347,51 @@ if %builddav1d%==2 set "dav1d=n"
 if %builddav1d% GTR 2 GOTO dav1d
 if %deleteINI%==1 echo.dav1d=^%builddav1d%>>%ini%
 
+:libavif
+if [0]==[%libavifINI%] (
+    echo -------------------------------------------------------------------------------
+    echo -------------------------------------------------------------------------------
+    echo.
+    echo. Build libavif [AV1 image format encoder and decoder]?
+    echo. 1 = Yes
+    echo. 2 = No
+    echo.
+    echo. Binaries being built depends on "standalone=y" and are always static.
+    echo. Will build aom, dav1d, and rav1e if not already previously enabled
+    echo.
+    echo -------------------------------------------------------------------------------
+    echo -------------------------------------------------------------------------------
+    set /P buildlibavif="Build libavif: "
+) else set buildlibavif=%libavifINI%
+
+if "%buildlibavif%"=="" GOTO libavif
+if %buildlibavif%==1 set "libavif=y"
+if %buildlibavif%==2 set "libavif=n"
+if %buildlibavif% GTR 2 GOTO libavif
+if %deleteINI%==1 echo.libavif=^%buildlibavif%>>%ini%
+
+:jpegxl
+if [0]==[%jpegxlINI%] (
+    echo -------------------------------------------------------------------------------
+    echo -------------------------------------------------------------------------------
+    echo.
+    echo. Build jpeg-xl tools [JPEG XL image format encoder and decoder]?
+    echo. 1 = Yes
+    echo. 2 = No
+    echo.
+    echo -------------------------------------------------------------------------------
+    echo -------------------------------------------------------------------------------
+    set /P buildjpegxl="Build jpegxl: "
+) else set buildjpegxl=%jpegxlINI%
+
+if "%buildjpegxl%"=="" GOTO jpegxl
+if %buildjpegxl%==1 set "jpegxl=y"
+if %buildjpegxl%==2 set "jpegxl=n"
+if %buildjpegxl% GTR 2 GOTO jpegxl
+if %deleteINI%==1 echo.jpegxl=^%buildjpegxl%>>%ini%
+
 :x264
-if %x2643INI%==0 (
+if [0]==[%x2643INI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -365,7 +401,7 @@ if %x2643INI%==0 (
     echo. 3 = Lib/binary with only 10-bit
     echo. 4 = Lib/binary with 8 and 10-bit, and libavformat and ffms2
     echo. 5 = Shared lib/binary with 8 and 10-bit
-    echo. 6 = Same as 4 with video codecs only ^(can reduce size by ~3MB^)
+    echo. 6 = Same as 4 with video codecs only (can reduce size by ~3MB^)
     echo. 7 = Lib/binary with only 8-bit
     echo.
     echo. Binaries being built depends on "standalone=y" and are always static.
@@ -387,7 +423,7 @@ if %buildx264% GTR 7 GOTO x264
 if %deleteINI%==1 echo.x2643=^%buildx264%>>%ini%
 
 :x265
-if %x2652INI%==0 (
+if [0]==[%x2652INI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -419,7 +455,7 @@ if %buildx265% GTR 7 GOTO x265
 if %deleteINI%==1 echo.x2652=^%buildx265%>>%ini%
 
 :other265
-if %other265INI%==0 (
+if [0]==[%other265INI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -439,7 +475,7 @@ if %buildother265% GTR 2 GOTO other265
 if %deleteINI%==1 echo.other265=^%buildother265%>>%ini%
 
 :svthevc
-if %svthevcINI%==0 (
+if [0]==[%svthevcINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -459,7 +495,7 @@ if %buildsvthevc% GTR 2 GOTO svthevc
 if %deleteINI%==1 echo.svthevc=^%buildsvthevc%>>%ini%
 
 :xvc
-if %xvcINI%==0 (
+if [0]==[%xvcINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -481,11 +517,11 @@ if %buildxvc% GTR 2 GOTO xvc
 if %deleteINI%==1 echo.xvc=^%buildxvc%>>%ini%
 
 :vvc
-if %vvcINI%==0 (
+if [0]==[%vvcINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
-    echo. Build Fraunhofer VVC? [H.265 successor enc/decoder]
+    echo. Build VVC Reference Software? [H.265 successor enc/decoder]
     echo. 1 = Yes
     echo. 2 = No
     echo.
@@ -500,8 +536,68 @@ if %buildvvc%==2 set "vvc=n"
 if %buildvvc% GTR 2 GOTO vvc
 if %deleteINI%==1 echo.vvc=^%buildvvc%>>%ini%
 
+:uvg266
+if [0]==[%uvg266INI%] (
+    echo -------------------------------------------------------------------------------
+    echo -------------------------------------------------------------------------------
+    echo.
+    echo. Build uvg266? [H.266 encoder by ultravideo, the Kvazaar team]
+    echo. 1 = Yes
+    echo. 2 = No
+    echo.
+    echo -------------------------------------------------------------------------------
+    echo -------------------------------------------------------------------------------
+    set /P builduvg266="Build uvg266: "
+) else set builduvg266=%uvg266INI%
+
+if "%builduvg266%"=="" GOTO uvg266
+if %builduvg266%==1 set "uvg266=y"
+if %builduvg266%==2 set "uvg266=n"
+if %builduvg266% GTR 2 GOTO uvg266
+if %deleteINI%==1 echo.uvg266=^%builduvg266%>>%ini%
+
+:vvenc
+if [0]==[%vvencINI%] (
+    echo -------------------------------------------------------------------------------
+    echo -------------------------------------------------------------------------------
+    echo.
+    echo. Build vvenc? [Fraunhofer HHI Versatile Video Encoder]
+    echo. 1 = Yes
+    echo. 2 = No
+    echo.
+    echo -------------------------------------------------------------------------------
+    echo -------------------------------------------------------------------------------
+    set /P buildvvenc="Build vvenc: "
+) else set buildvvenc=%vvencINI%
+
+if "%buildvvenc%"=="" GOTO vvenc
+if %buildvvenc%==1 set "vvenc=y"
+if %buildvvenc%==2 set "vvenc=n"
+if %buildvvenc% GTR 2 GOTO vvenc
+if %deleteINI%==1 echo.vvenc=^%buildvvenc%>>%ini%
+
+:vvdec
+if [0]==[%vvdecINI%] (
+    echo -------------------------------------------------------------------------------
+    echo -------------------------------------------------------------------------------
+    echo.
+    echo. Build vvdec? [Fraunhofer HHI Versatile Video Decoder]
+    echo. 1 = Yes
+    echo. 2 = No
+    echo.
+    echo -------------------------------------------------------------------------------
+    echo -------------------------------------------------------------------------------
+    set /P buildvvdec="Build vvdec: "
+) else set buildvvdec=%vvdecINI%
+
+if "%buildvvdec%"=="" GOTO vvdec
+if %buildvvdec%==1 set "vvdec=y"
+if %buildvvdec%==2 set "vvdec=n"
+if %buildvvdec% GTR 2 GOTO vvdec
+if %deleteINI%==1 echo.vvdec=^%buildvvdec%>>%ini%
+
 :svtav1
-if %svtav1INI%==0 (
+if [0]==[%svtav1INI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -524,7 +620,7 @@ if %buildsvtav1% GTR 2 GOTO svtav1
 if %deleteINI%==1 echo.svtav1=^%buildsvtav1%>>%ini%
 
 :svtvp9
-if %svtvp9INI%==0 (
+if [0]==[%svtvp9INI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -547,7 +643,7 @@ if %buildsvtvp9% GTR 2 GOTO svtvp9
 if %deleteINI%==1 echo.svtvp9=^%buildsvtvp9%>>%ini%
 
 :flac
-if %flacINI%==0 (
+if [0]==[%flacINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -567,18 +663,13 @@ if %buildflac% GTR 2 GOTO flac
 if %deleteINI%==1 echo.flac=^%buildflac%>>%ini%
 
 :fdkaac
-if %fdkaacINI%==0 (
+if [0]==[%fdkaacINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
     echo. Build FDK-AAC library and binary? [AAC-LC/HE/HEv2 codec]
     echo. 1 = Yes
     echo. 2 = No
-    echo.
-    echo. Note: FFmpeg's aac encoder is no longer experimental and considered equal or
-    echo. better in quality from 96kbps and above. It still doesn't support AAC-HE/HEv2
-    echo. so if you need that or want better quality at lower bitrates than 96kbps,
-    echo. use FDK-AAC.
     echo.
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
@@ -592,7 +683,7 @@ if %buildfdkaac% GTR 2 GOTO fdkaac
 if %deleteINI%==1 echo.fdkaac=^%buildfdkaac%>>%ini%
 
 :faac
-if %faacINI%==0 (
+if [0]==[%faacINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -611,8 +702,30 @@ if %buildfaac%==2 set "faac=n"
 if %buildfaac% GTR 2 GOTO faac
 if %deleteINI%==1 echo.faac=^%buildfaac%>>%ini%
 
+:exhale
+if [0]==[%exhaleINI%] (
+    echo -------------------------------------------------------------------------------
+    echo -------------------------------------------------------------------------------
+    echo.
+    echo. Build exhale binary? [open-source ISO/IEC 23003-3 USAC, xHE-AAC encoder]
+    echo. 1 = Yes
+    echo. 2 = No
+    echo.
+    echo. Binaries being built do not depend on "standalone=y"
+    echo.
+    echo -------------------------------------------------------------------------------
+    echo -------------------------------------------------------------------------------
+    set /P buildexhale="Build exhale: "
+) else set buildexhale=%exhaleINI%
+
+if "%buildexhale%"=="" GOTO exhale
+if %buildexhale%==1 set "exhale=y"
+if %buildexhale%==2 set "exhale=n"
+if %buildexhale% GTR 2 GOTO exhale
+if %deleteINI%==1 echo.exhale=^%buildexhale%>>%ini%
+
 :mediainfo
-if %mediainfoINI%==0 (
+if [0]==[%mediainfoINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -632,7 +745,7 @@ if %buildmediainfo% GTR 2 GOTO mediainfo
 if %deleteINI%==1 echo.mediainfo=^%buildmediainfo%>>%ini%
 
 :sox
-if %soxBINI%==0 (
+if [0]==[%soxBINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -652,7 +765,7 @@ if %buildsox% GTR 2 GOTO sox
 if %deleteINI%==1 echo.soxB=^%buildsox%>>%ini%
 
 :ffmpeg
-if %ffmpegB2INI%==0 (
+if [0]==[%ffmpegB2INI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -661,12 +774,15 @@ if %ffmpegB2INI%==0 (
     echo. 2 = No
     echo. 3 = Shared
     echo. 4 = Both static and shared [shared goes to an isolated directory]
-    echo. 5 = Shared-only with some shared libs ^(libass, freetype and fribidi^)
+    echo. 5 = Shared-only with some shared dependencies (libass, freetype and fribidi^)
     echo. 6 = Same as 4, but static compilation ignores shared dependencies
     echo.
     echo. Note: Option 5 differs from 3 in that libass, freetype and fribidi are
-    echo. compiled shared so they take less space. This one isn't tested a lot and
-    echo. will fail with fontconfig enabled.
+    echo. compiled shared so they take less space. Currently broken if libass or libass
+    echo. dependees are enabled.
+    echo. Option 6 produces static and shared ffmpeg and ffmpeg libs where the static
+    echo. one includes only strictly static dependencies (opencl, opengl, cuda-nvcc,
+    echo. libnpp, libopenh264 are hard disabled.^)
     echo.
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
@@ -683,8 +799,51 @@ if %buildffmpeg%==6 set "ffmpeg=bothstatic"
 if %buildffmpeg% GTR 6 GOTO ffmpeg
 if %deleteINI%==1 echo.ffmpegB2=^%buildffmpeg%>>%ini%
 
+set defaultFFmpegPath=https://git.ffmpeg.org/ffmpeg.git
+
+:ffmpegPath
+if [0]==[%ffmpegPathINI%] (
+    set ffmpegPath=%defaultFFmpegPath%
+    echo -------------------------------------------------------------------------------
+    echo -------------------------------------------------------------------------------
+    echo.
+    echo. Using default ffmpeg source path: https://git.ffmpeg.org/ffmpeg.git
+    echo.
+    echo. If you want to use a custom source repository, add a line like this 
+    echo. to media-autobuild_suite.ini:
+    echo.
+    echo.     ffmpegPath=https://github.com/username/FFmpeg.git#branch=branchname
+    echo. 
+    echo. or for a local repository like:
+    echo.
+    echo.     ffmpegPath=../myrepos/ffmpeg
+    echo.
+    echo -------------------------------------------------------------------------------
+    echo -------------------------------------------------------------------------------
+) else set ffmpegPath=%ffmpegPathINI%
+
+if %deleteINI%==1 echo.ffmpegPath=%ffmpegPath%>>%ini%
+
+rem Handle relative paths and convert to absolute path
+rem after sanitizing: back- to forward-slashes, remove colon after drive letter
+call :resolvePath %ffmpegPath%
+setlocal EnableDelayedExpansion
+if exist %resolvePath% (
+    set nixdir=!resolvePath:\=/!
+    set "ffmpegPath=/!nixdir::=!"
+)
+endlocal & set "ffmpegPath=%ffmpegPath%"
+
+if not [%defaultFFmpegPath%]==[%ffmpegPath%] (
+    echo -------------------------------------------------------------------------------
+    echo.
+    echo. Using ffmpeg path: %ffmpegPath%
+    echo.
+    echo -------------------------------------------------------------------------------
+)
+
 :ffmpegUp
-if %ffmpegUpdateINI%==0 (
+if [0]==[%ffmpegUpdateINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -709,15 +868,15 @@ if %buildffmpegUp% GTR 3 GOTO ffmpegUp
 if %deleteINI%==1 echo.ffmpegUpdate=^%buildffmpegUp%>>%ini%
 
 :ffmpegChoice
-if %ffmpegChoiceINI%==0 (
+if [0]==[%ffmpegChoiceINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
     echo. Choose ffmpeg and mpv optional libraries?
     echo. 1 = Yes
-    echo. 2 = No ^(Light build^)
-    echo. 3 = No ^(Mimic Zeranoe^)
-    echo. 4 = No ^(All available external libs^)
+    echo. 2 = No (Light build^)
+    echo. 3 = No (Mimic Zeranoe^)
+    echo. 4 = No (All available external libs^)
     echo.
     echo. Avoid the last two unless you really want useless libraries you'll never use.
     echo. Just because you can include a shitty codec no one uses doesn't mean you should.
@@ -791,7 +950,7 @@ if %buildffmpegChoice% GTR 4 GOTO ffmpegChoice
 if %deleteINI%==1 echo.ffmpegChoice=^%buildffmpegChoice%>>%ini%
 
 :mp4boxStatic
-if %mp4boxINI%==0 (
+if [0]==[%mp4boxINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -811,7 +970,7 @@ if %buildMp4box% GTR 2 GOTO mp4boxStatic
 if %deleteINI%==1 echo.mp4box=^%buildMp4box%>>%ini%
 
 :rtmpdump
-if %rtmpdumpINI%==0 (
+if [0]==[%rtmpdumpINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -831,7 +990,7 @@ if %buildrtmpdump% GTR 2 GOTO rtmpdump
 if %deleteINI%==1 echo.rtmpdump=^%buildrtmpdump%>>%ini%
 
 :mplayer
-if %mplayer2INI%==0 (
+if [0]==[%mplayer2INI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -857,7 +1016,7 @@ if %buildmplayer% GTR 2 GOTO mplayer
 if %deleteINI%==1 echo.mplayer2=^%buildmplayer%>>%ini%
 
 :mpv
-if %mpvINI%==0 (
+if [0]==[%mpvINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -879,8 +1038,32 @@ if %buildmpv%==2 set "mpv=n"
 if %buildmpv% GTR 2 GOTO mpv
 if %deleteINI%==1 echo.mpv=^%buildmpv%>>%ini%
 
+:vlc
+if [0]==[%vlcINI%] (
+    echo -------------------------------------------------------------------------------
+    echo -------------------------------------------------------------------------------
+    echo.
+    echo. Build vlc?
+    echo. Takes a long time because of qt5 and wouldn't recommend it if you
+    echo. don't have ccache enabled.
+    echo. 1 = Yes
+    echo. 2 = No
+    echo.
+    echo. Note: the resulting vlc is extra buggy, do not expect it to work smoothly
+    echo.
+    echo -------------------------------------------------------------------------------
+    echo -------------------------------------------------------------------------------
+    set /P buildvlc="Build vlc: "
+) else set buildvlc=%vlcINI%
+
+if "%buildvlc%"=="" GOTO vlc
+if %buildvlc%==1 set "vlc=y"
+if %buildvlc%==2 set "vlc=n"
+if %buildvlc% GTR 2 GOTO vlc
+if %deleteINI%==1 echo.vlc=^%buildvlc%>>%ini%
+
 :bmx
-if %bmxINI%==0 (
+if [0]==[%bmxINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -900,12 +1083,12 @@ if %buildbmx% GTR 2 GOTO bmx
 if %deleteINI%==1 echo.bmx=^%buildbmx%>>%ini%
 
 :curl
-if %curlINI%==0 (
+if [0]==[%curlINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
     echo. Build static curl?
-    echo. 1 = Yes ^(same backend as FFmpeg's^)
+    echo. 1 = Yes (same backend as FFmpeg's^)
     echo. 2 = No
     echo. 3 = SChannel backend
     echo. 4 = GnuTLS backend
@@ -933,7 +1116,7 @@ if %buildcurl% GTR 7 GOTO curl
 if %deleteINI%==1 echo.curl=^%buildcurl%>>%ini%
 
 :ffmbc
-if %ffmbcINI%==0 (
+if [0]==[%ffmbcINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -960,11 +1143,11 @@ if %buildffmbc% GTR 2 GOTO ffmbc
 if %deleteINI%==1 echo.ffmbc=^%buildffmbc%>>%ini%
 
 :cyanrip
-if %cyanrip2INI%==0 (
+if [0]==[%cyanrip2INI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
-    echo. Build cyanrip ^(CLI CD ripper^)?
+    echo. Build cyanrip (CLI CD ripper^)?
     echo. 1 = Yes
     echo. 2 = No
     echo.
@@ -979,32 +1162,12 @@ if %buildcyanrip%==2 set "cyanrip=n"
 if %buildcyanrip% GTR 2 GOTO cyanrip
 if %deleteINI%==1 echo.cyanrip2=^%buildcyanrip%>>%ini%
 
-:redshift
-if %redshiftINI%==0 (
-    echo -------------------------------------------------------------------------------
-    echo -------------------------------------------------------------------------------
-    echo.
-    echo. Build redshift ^(f.lux FOSS clone^)?
-    echo. 1 = Yes
-    echo. 2 = No
-    echo.
-    echo -------------------------------------------------------------------------------
-    echo -------------------------------------------------------------------------------
-    set /P buildredshift="Build redshift: "
-) else set buildredshift=%redshiftINI%
-
-if "%buildredshift%"=="" GOTO redshift
-if %buildredshift%==1 set "redshift=y"
-if %buildredshift%==2 set "redshift=n"
-if %buildredshift% GTR 2 GOTO redshift
-if %deleteINI%==1 echo.redshift=^%buildredshift%>>%ini%
-
 :ripgrep
-if %ripgrepINI%==0 (
+if [0]==[%ripgrepINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
-    echo. Build ripgrep ^(faster grep in Rust^)?
+    echo. Build ripgrep (faster grep in Rust^)?
     echo. 1 = Yes
     echo. 2 = No
     echo.
@@ -1020,11 +1183,11 @@ if %buildripgrep% GTR 2 GOTO ripgrep
 if %deleteINI%==1 echo.ripgrep=^%buildripgrep%>>%ini%
 
 :jq
-if %jqINI%==0 (
+if [0]==[%jqINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
-    echo. Build jq ^(CLI JSON processor^)?
+    echo. Build jq (CLI JSON processor^)?
     echo. 1 = Yes
     echo. 2 = No
     echo.
@@ -1040,11 +1203,11 @@ if %buildjq% GTR 2 GOTO jq
 if %deleteINI%==1 echo.jq=^%buildjq%>>%ini%
 
 :jo
-if %joINI%==0 (
+if [0]==[%joINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
-    echo. Build jo ^(CLI JSON from shell^)?
+    echo. Build jo (CLI JSON from shell^)?
     echo. 1 = Yes
     echo. 2 = No
     echo.
@@ -1060,11 +1223,11 @@ if %buildjo% GTR 2 GOTO jo
 if %deleteINI%==1 echo.jo=^%buildjo%>>%ini%
 
 :dssim
-if %dssimINI%==0 (
+if [0]==[%dssimINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
-    echo. Build dssim ^(multiscale SSIM in Rust^)?
+    echo. Build dssim (multiscale SSIM in Rust^)?
     echo. 1 = Yes
     echo. 2 = No
     echo.
@@ -1080,11 +1243,11 @@ if %builddssim% GTR 2 GOTO dssim
 if %deleteINI%==1 echo.dssim=^%builddssim%>>%ini%
 
 :avs2
-if %avs2INI%==0 (
+if [0]==[%avs2INI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
-    echo. Build avs2 ^(Audio Video Coding Standard Gen2 encoder/decoder^)?
+    echo. Build avs2 (Audio Video Coding Standard Gen2 encoder/decoder^)?
     echo. 1 = Yes
     echo. 2 = No
     echo.
@@ -1101,9 +1264,71 @@ if %buildavs2%==2 set "avs2=n"
 if %buildavs2% GTR 2 GOTO avs2
 if %deleteINI%==1 echo.avs2=^%buildavs2%>>%ini%
 
+:dovitool
+if [0]==[%dovitoolINI%] (
+    echo -------------------------------------------------------------------------------
+    echo -------------------------------------------------------------------------------
+    echo.
+    echo. Build dovi_tool (CLI tool for working with Dolby Vision^)?
+    echo. 1 = Yes
+    echo. 2 = No
+    echo.
+    echo -------------------------------------------------------------------------------
+    echo -------------------------------------------------------------------------------
+    set /P builddovitool="Build dovi_tool: "
+) else set builddovitool=%dovitoolINI%
+
+if "%builddovitool%"=="" GOTO dovitool
+if %builddovitool%==1 set "dovitool=y"
+if %builddovitool%==2 set "dovitool=n"
+if %builddovitool% GTR 2 GOTO dovitool
+if %deleteINI%==1 echo.dovitool=^%builddovitool%>>%ini%
+
+:hdr10plustool
+if [0]==[%hdr10plustoolINI%] (
+    echo -------------------------------------------------------------------------------
+    echo -------------------------------------------------------------------------------
+    echo.
+    echo. Build hdr10plus_tool (CLI utility to work with HDR10+ in HEVC files^)?
+    echo. 1 = Yes
+    echo. 2 = No
+    echo.
+    echo -------------------------------------------------------------------------------
+    echo -------------------------------------------------------------------------------
+    set /P buildhdr10plustool="Build hdr10plus_tool: "
+) else set buildhdr10plustool=%hdr10plustoolINI%
+
+if "%buildhdr10plustool%"=="" GOTO hdr10plustool
+if %buildhdr10plustool%==1 set "hdr10plustool=y"
+if %buildhdr10plustool%==2 set "hdr10plustool=n"
+if %buildhdr10plustool% GTR 2 GOTO hdr10plustool
+if %deleteINI%==1 echo.hdr10plustool=^%buildhdr10plustool%>>%ini%
+
+:CC
+if [0]==[%CCINI%] (
+    echo -------------------------------------------------------------------------------
+    echo -------------------------------------------------------------------------------
+    echo.
+    echo. Use clang instead of gcc (C compiler^)?
+    echo. Experimental and possibly broken due to gcc assumptions
+    echo. 1 = Yes
+    echo. 2 = No [Recommended]
+    echo.
+    echo.
+    echo -------------------------------------------------------------------------------
+    echo -------------------------------------------------------------------------------
+    set /P buildCC="Build using clang: "
+) else set buildCC=%CCINI%
+
+if "%buildCC%"=="" GOTO CC
+if %buildCC%==1 set "CC=clang"
+if %buildCC%==2 set "CC=gcc"
+if %buildCC% GTR 2 GOTO CC
+if %deleteINI%==1 echo.CC=^%buildCC%>>%ini%
+
 :numCores
-if %NUMBER_OF_PROCESSORS% GTR 1 set /a coreHalf=%NUMBER_OF_PROCESSORS%/2
-if %coresINI%==0 (
+if %NUMBER_OF_PROCESSORS% EQU 1 ( set coreHalf=1 ) else set /a coreHalf=%NUMBER_OF_PROCESSORS%/2
+if [0]==[%coresINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -1126,7 +1351,7 @@ for /l %%a in (1,1,%cpuCores%) do set cpuCount=%%a
 if "%cpuCount%"=="" GOTO numCores
 if %deleteINI%==1 echo.cores=^%cpuCount%>>%ini%
 
-if %deleteSourceINI%==0 (
+if [0]==[%deleteSourceINI%] (
 :delete
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
@@ -1135,7 +1360,7 @@ if %deleteSourceINI%==0 (
     echo. 1 = Yes [recommended]
     echo. 2 = No
     echo.
-    echo. This will save a bit of space for libraries not compiled from git/hg/svn.
+    echo. This will save a bit of space for libraries not compiled from git.
     echo.
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
@@ -1149,7 +1374,7 @@ if %deleteS% GTR 2 GOTO delete
 if %deleteINI%==1 echo.deleteSource=^%deleteS%>>%ini%
 
 :stripEXE
-if %stripINI%==0 (
+if [0]==[%stripINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -1171,7 +1396,7 @@ if %stripF% GTR 2 GOTO stripEXE
 if %deleteINI%==1 echo.strip=^%stripF%>>%ini%
 
 :packEXE
-if %packINI%==0 (
+if [0]==[%packINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -1197,7 +1422,7 @@ if %packF% GTR 2 GOTO packEXE
 if %deleteINI%==1 echo.pack=^%packF%>>%ini%
 
 :logging
-if %loggingINI%==0 (
+if [0]==[%loggingINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -1219,8 +1444,32 @@ if %loggingF%==2 set "logging=n"
 if %loggingF% GTR 2 GOTO logging
 if %deleteINI%==1 echo.logging=^%loggingF%>>%ini%
 
+@REM :autouploadlogs
+@REM if [0]==[%autouploadlogsINI%] (
+@REM     echo -------------------------------------------------------------------------------
+@REM     echo -------------------------------------------------------------------------------
+@REM     echo.
+@REM     echo. Automatically upload error logs to 0x0.st?
+@REM     echo. 1 = Yes [recommended]
+@REM     echo. 2 = No
+@REM     echo.
+@REM     echo This will upload logs.zip to 0x0.st for easy copy and pasting into github
+@REM     echo issues. If you choose no, then uploading logs will be your responsibility and
+@REM     echo no guarantees will be made for issues lacking logs.
+@REM     echo.
+@REM     echo -------------------------------------------------------------------------------
+@REM     echo -------------------------------------------------------------------------------
+@REM     set /P autouploadlogsF="Upload logs: "
+@REM ) else set autouploadlogsF=%autouploadlogsINI%
+
+@REM if "%autouploadlogsF%"=="" GOTO autouploadlogs
+@REM if %autouploadlogsF%==1 set "autouploadlogs=y"
+@REM if %autouploadlogsF%==2 set "autouploadlogs=n"
+@REM if %autouploadlogsF% GTR 2 GOTO autouploadlogs
+@REM if %deleteINI%==1 echo.autouploadlogs=^%autouploadlogsF%>>%ini%
+
 :updateSuite
-if %updateSuiteINI%==0 (
+if [0]==[%updateSuiteINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -1243,7 +1492,7 @@ if %updateSuiteF% GTR 2 GOTO updateSuite
 if %deleteINI%==1 echo.updateSuite=^%updateSuiteF%>>%ini%
 
 :timeStamp
-if %timeStampINI%==0 (
+if [0]==[%timeStampINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -1266,7 +1515,7 @@ if %timeStampF% GTR 2 GOTO timeStamp
 if %deleteINI%==1 echo.timeStamp=^%timeStampF%>>%ini%
 
 :ccache
-if %ccacheINI%==0 (
+if [0]==[%ccacheINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
@@ -1289,12 +1538,12 @@ if %buildwithccache% GTR 2 GOTO ccache
 if %deleteINI%==1 echo.ccache=^%buildwithccache%>>%ini%
 
 :noMintty
-if %noMinttyINI%==0 (
+if [0]==[%noMinttyINI%] (
     echo -------------------------------------------------------------------------------
     echo -------------------------------------------------------------------------------
     echo.
     echo. Are you running this script through ssh or similar?
-    echo. ^(Can't open another window outside of this terminal^)
+    echo. (Can't open another window outside of this terminal^)
     echo. 1 = Yes
     echo. 2 = No
     echo.
@@ -1321,42 +1570,36 @@ rem ------------------------------------------------------------------
 rem download and install basic msys2 system:
 rem ------------------------------------------------------------------
 cd %build%
-set scripts=media-suite_compile.sh media-suite_helper.sh media-suite_update.sh bash.ps1
+set scripts=media-suite_compile.sh media-suite_helper.sh media-suite_update.sh
 for %%s in (%scripts%) do (
     if not exist "%build%\%%s" (
-        powershell -Command ^(New-Object System.Net.WebClient^).DownloadFile^('"https://github.com/m-ab-s/media-autobuild_suite/raw/master/build/%%s"', '"%%s"' ^)
+        powershell -Command (New-Object System.Net.WebClient^).DownloadFile('"https://github.com/m-ab-s/media-autobuild_suite/raw/master/build/%%s"', '"%%s"' ^)
     )
 )
 
 rem checkmsys2
-if %msys2%==msys32 ( set "msysprefix=i686" ) else set "msysprefix=x86_64"
-if not exist "%instdir%\%msys2%\msys2_shell.cmd" (
+if not exist "%instdir%\msys64\msys2_shell.cmd" (
     echo -------------------------------------------------------------------------------
     echo.
     echo.- Download and install msys2 basic system
     echo.
     echo -------------------------------------------------------------------------------
     echo [System.Net.ServicePointManager]::SecurityProtocol = 'Tls12'; ^
-        $wc = New-Object System.Net.WebClient; ^
-        while ^(^(Get-Item $PWD\msys2-base.tar.xz -ErrorAction Ignore^).Length -ne ^
-        ^(Invoke-WebRequest -Uri "http://repo.msys2.org/distrib/msys2-%msysprefix%-latest.tar.xz" ^
-        -UseBasicParsing -Method Head^).headers.'Content-Length'^) {if ^($i -le 5^) {try ^
-        {$wc.DownloadFile^('http://repo.msys2.org/distrib/msys2-%msysprefix%-latest.tar.xz', ^
-        "$PWD\msys2-base.tar.xz"^)} catch {$i++}}} | powershell -NoProfile -Command - || goto :errorMsys
-
+        (New-Object System.Net.WebClient^).DownloadFile(^
+        'https://github.com/msys2/msys2-installer/releases/download/nightly-x86_64/msys2-base-x86_64-latest.sfx.exe', ^
+        "$PWD\msys2-base.sfx.exe"^) | powershell -NoProfile -Command - || goto :errorMsys
     :unpack
-    if exist %build%\msys2-base.tar.xz (
+    if exist %build%\msys2-base.sfx.exe (
         echo -------------------------------------------------------------------------------
         echo.
-        echo.- Downloading and unpacking msys2 basic system
+        echo.- unpacking msys2 basic system
         echo.
         echo -------------------------------------------------------------------------------
-        7z >nul 2>&1 || 7za >nul 2>&1 || powershell -NoProfile -NonInteractive -Command ^(New-Object System.Net.WebClient^).DownloadFile^('https://github.com/chocolatey/chocolatey.org/raw/master/chocolatey/Website/7za.exe', '7za.exe'^)
-        7z >nul 2>&1 && 7z x msys2-base.tar.xz -so | 7z x -aoa -si -ttar -o.. || 7za x msys2-base.tar.xz -so | 7za x -aoa -si -ttar -o..
-        if exist 7za.exe del 7za.exe
+        .\msys2-base.sfx.exe x -y -o".."
+        if exist msys2-base.sfx.exe del msys2-base.sfx.exe
     )
 
-    if not exist %instdir%\%msys2%\usr\bin\msys-2.0.dll (
+    if not exist %instdir%\msys64\usr\bin\msys-2.0.dll (
         :errorMsys
         echo -------------------------------------------------------------------------------
         echo.
@@ -1374,22 +1617,15 @@ if not exist "%instdir%\%msys2%\msys2_shell.cmd" (
 )
 
 rem getMintty
-set "bash=%instdir%\%msys2%\usr\bin\bash.exe"
-set "PATH=%instdir%\%msys2%\opt\bin;%instdir%\%msys2%\usr\bin;%PATH%"
+set "bash=%instdir%\msys64\usr\bin\bash.exe"
+set "PATH=%instdir%\msys64\opt\bin;%instdir%\msys64\usr\bin;%PATH%"
 if not exist %instdir%\mintty.lnk (
-    if %msys2%==msys32 (
-        echo.-------------------------------------------------------------------------------
-        echo.rebase %msys2% system
-        echo.-------------------------------------------------------------------------------
-        call %instdir%\%msys2%\autorebase.bat
-    )
-
     echo -------------------------------------------------------------------------------
     echo.- make a first run
     echo -------------------------------------------------------------------------------
     call :runBash firstrun.log exit
 
-    sed -i "s/#Color/Color/;s/^^IgnorePkg.*/#&/" %instdir%\%msys2%\etc\pacman.conf
+    sed -i "s/#Color/Color/;s/^^IgnorePkg.*/#&/" %instdir%\msys64\etc\pacman.conf
 
     echo.-------------------------------------------------------------------------------
     echo.first update
@@ -1409,14 +1645,14 @@ if not exist %instdir%\mintty.lnk (
     call :runBash secondUpdate.log pacman --noconfirm -Syu --asdeps
 
     (
-        echo.Set Shell = CreateObject^("WScript.Shell"^)
-        echo.Set link = Shell.CreateShortcut^("%instdir%\mintty.lnk"^)
-        echo.link.Arguments = "-full-path -mingw"
+        echo.Set Shell = CreateObject("WScript.Shell"^)
+        echo.Set link = Shell.CreateShortcut("%instdir%\mintty.lnk"^)
+        echo.link.Arguments = "-full-path -mingw -where .."
         echo.link.Description = "msys2 shell console"
-        echo.link.TargetPath = "%instdir%\%msys2%\msys2_shell.cmd"
+        echo.link.TargetPath = "%instdir%\msys64\msys2_shell.cmd"
         echo.link.WindowStyle = 1
-        echo.link.IconLocation = "%instdir%\%msys2%\msys2.ico"
-        echo.link.WorkingDirectory = "%instdir%\%msys2%"
+        echo.link.IconLocation = "%instdir%\msys64\msys2.ico"
+        echo.link.WorkingDirectory = "%instdir%\msys64"
         echo.link.Save
     )>%build%\setlink.vbs
     cscript /B /Nologo %build%\setlink.vbs
@@ -1429,7 +1665,7 @@ if %build64%==yes call :createBaseFolders local64
 
 rem checkFstab
 set "removefstab=no"
-set "fstab=%instdir%\%msys2%\etc\fstab"
+set "fstab=%instdir%\msys64\etc\fstab"
 if exist %fstab%. (
     findstr build32 %fstab% >nul 2>&1 && set "removefstab=yes"
     findstr trunk %fstab% >nul 2>&1 || set "removefstab=yes"
@@ -1448,49 +1684,27 @@ if not [%removefstab%]==[no] (
     (
         echo.none / cygdrive binary,posix=0,noacl,user 0 0
         echo.
-        echo.%instdir%\ /trunk
-        echo.%instdir%\build\ /build
-        echo.%instdir%\%msys2%\mingw32\ /mingw32
-        echo.%instdir%\%msys2%\mingw64\ /mingw64
-        if "%build32%"=="yes" echo.%instdir%\local32\ /local32
-        if "%build64%"=="yes" echo.%instdir%\local64\ /local64
-    )>"%instdir%\%msys2%\etc\fstab."
+        echo.%instdir%\ /trunk ntfs binary,posix=0,noacl,user 0 0
+        echo.%instdir%\build\ /build ntfs binary,posix=0,noacl,user 0 0
+        echo.%instdir%\msys64\mingw32\ /mingw32 ntfs binary,posix=0,noacl,user 0 0
+        echo.%instdir%\msys64\mingw64\ /mingw64 ntfs binary,posix=0,noacl,user 0 0
+        if "%build32%"=="yes" echo.%instdir%\local32\ /local32 ntfs binary,posix=0,noacl,user 0 0
+        if "%build64%"=="yes" echo.%instdir%\local64\ /local64 ntfs binary,posix=0,noacl,user 0 0
+    )>"%instdir%\msys64\etc\fstab."
 )
 
-if not exist "%instdir%\%msys2%\home\%USERNAME%" mkdir "%instdir%\%msys2%\home\%USERNAME%"
+if not exist "%instdir%\msys64\home\%USERNAME%" mkdir "%instdir%\msys64\home\%USERNAME%"
 set "TERM="
-type nul >>"%instdir%\%msys2%\home\%USERNAME%\.minttyrc"
-for /F "tokens=2 delims==" %%b in ('findstr /i TERM "%instdir%\%msys2%\home\%USERNAME%\.minttyrc"') do set TERM=%%b
+type nul >>"%instdir%\msys64\home\%USERNAME%\.minttyrc"
+for /F "tokens=2 delims==" %%b in ('findstr /i TERM "%instdir%\msys64\home\%USERNAME%\.minttyrc"') do set TERM=%%b
 if not defined TERM (
     printf %%s\n Locale=en_US Charset=UTF-8 Font=Consolas Columns=120 Rows=30 TERM=xterm-256color ^
-    > "%instdir%\%msys2%\home\%USERNAME%\.minttyrc"
+    > "%instdir%\msys64\home\%USERNAME%\.minttyrc"
     set "TERM=xterm-256color"
 )
 
-rem hgsettings
-if not exist "%instdir%\%msys2%\home\%USERNAME%\.hgrc" (
-    echo.[ui]
-    echo.username = %USERNAME%
-    echo.verbose = True
-    echo.editor = vim
-    echo.
-    echo.[web]
-    echo.cacerts=/usr/ssl/cert.pem
-    echo.
-    echo.[extensions]
-    echo.color =
-    echo.
-    echo.[color]
-    echo.status.modified = magenta bold
-    echo.status.added = green bold
-    echo.status.removed = red bold
-    echo.status.deleted = cyan bold
-    echo.status.unknown = blue bold
-    echo.status.ignored = black bold
-)>"%instdir%\%msys2%\home\%USERNAME%\.hgrc"
-
 rem gitsettings
-if not exist "%instdir%\%msys2%\home\%USERNAME%\.gitconfig" (
+if not exist "%instdir%\msys64\home\%USERNAME%\.gitconfig" (
     echo.[user]
     echo.name = %USERNAME%
     echo.email = %USERNAME%@%COMPUTERNAME%
@@ -1507,13 +1721,13 @@ if not exist "%instdir%\%msys2%\home\%USERNAME%\.gitconfig" (
     echo.
     echo.[push]
     echo.default = simple
-)>"%instdir%\%msys2%\home\%USERNAME%\.gitconfig"
+)>"%instdir%\msys64\home\%USERNAME%\.gitconfig"
 
 rem installbase
-if exist "%instdir%\%msys2%\etc\pac-base.pk" del "%instdir%\%msys2%\etc\pac-base.pk"
-for %%i in (%msyspackages%) do echo.%%i>>%instdir%\%msys2%\etc\pac-base.pk
+if exist "%instdir%\msys64\etc\pac-base.pk" del "%instdir%\msys64\etc\pac-base.pk"
+for %%i in (%msyspackages%) do echo.%%i>>%instdir%\msys64\etc\pac-base.pk
 
-if not exist %instdir%\%msys2%\usr\bin\make.exe (
+if not exist %instdir%\msys64\usr\bin\make.exe (
     echo.-------------------------------------------------------------------------------
     echo.install msys2 base system
     echo.-------------------------------------------------------------------------------
@@ -1533,28 +1747,13 @@ if not exist %instdir%\%msys2%\usr\bin\make.exe (
     del %build%\pacman.sh
 )
 
-for %%i in (%instdir%\%msys2%\usr\ssl\cert.pem) do if %%~zi==0 call :runBash cert.log update-ca-trust
-
-rem sethgBat
-if not exist %instdir%\%msys2%\usr\bin\hg.bat (
-    echo.@echo off
-    echo.
-    echo.setlocal
-    echo.set HG=^%%~f0
-    echo.
-    echo.set PYTHONHOME=
-    echo.set in=^%%*
-    echo.set out=^%%in: ^{= ^"^{^%%
-    echo.set out=^%%out:^} =^}^" ^%%
-    echo.
-    echo.^%%~dp0python2 ^%%~dp0hg ^%%out^%%
-)>%instdir%\%msys2%\usr\bin\hg.bat
+for %%i in (%instdir%\msys64\usr\ssl\cert.pem) do if %%~zi==0 call :runBash cert.log update-ca-trust
 
 rem installmingw
-if exist "%instdir%\%msys2%\etc\pac-mingw.pk" del "%instdir%\%msys2%\etc\pac-mingw.pk"
-for %%i in (%mingwpackages%) do echo.%%i>>%instdir%\%msys2%\etc\pac-mingw.pk
-if %build32%==yes call :getmingw 32 i
-if %build64%==yes call :getmingw 64 x
+if exist "%instdir%\msys64\etc\pac-mingw.pk" del "%instdir%\msys64\etc\pac-mingw.pk"
+for %%i in (%mingwpackages%) do echo.%%i>>%instdir%\msys64\etc\pac-mingw.pk
+if %build32%==yes call :getmingw 32
+if %build64%==yes call :getmingw 64
 if exist "%build%\mingw.sh" del %build%\mingw.sh
 
 rem updatebase
@@ -1581,7 +1780,7 @@ if %updateSuite%==y (
         echo.# Be sure the suite is not running before using it!
         echo.
         echo.update=yes
-        %instdir%\%msys2%\usr\bin\sed -n '/start suite update/,/end suite update/p' ^
+        %instdir%\msys64\usr\bin\sed -n '/start suite update/,/end suite update/p' ^
             %build%/media-suite_update.sh
     )>%instdir%\update_suite.sh
 )
@@ -1597,14 +1796,6 @@ if exist "%build%\update_core" (
     del "%build%\update_core"
 )
 
-if %msys2%==msys32 (
-    echo.-------------------------------------------------------------------------------
-    echo.second rebase %msys2% system
-    echo.-------------------------------------------------------------------------------
-    call %instdir%\%msys2%\autorebase.bat
-)
-del "%build%\msys2-base.tar.xz" 2>nul
-
 rem ------------------------------------------------------------------
 rem write config profiles:
 rem ------------------------------------------------------------------
@@ -1612,18 +1803,22 @@ rem ------------------------------------------------------------------
 if %build32%==yes call :writeProfile 32
 if %build64%==yes call :writeProfile 64
 
-findstr hkps://keys.openpgp.org "%instdir%\%msys2%\home\%USERNAME%\.gnupg\gpg.conf" >nul 2>&1 || echo keyserver hkps://keys.openpgp.org >> "%instdir%\%msys2%\home\%USERNAME%\.gnupg\gpg.conf"
+mkdir "%instdir%\msys64\home\%USERNAME%\.gnupg" > nul 2>&1
+findstr hkps://keys.openpgp.org "%instdir%\msys64\home\%USERNAME%\.gnupg\gpg.conf" >nul 2>&1 || echo keyserver hkps://keys.openpgp.org >> "%instdir%\msys64\home\%USERNAME%\.gnupg\gpg.conf"
 
 rem loginProfile
-if exist %instdir%\%msys2%\etc\profile.pacnew ^
-    move /y %instdir%\%msys2%\etc\profile.pacnew %instdir%\%msys2%\etc\profile
-findstr /C:"profile2.local" %instdir%\%msys2%\etc\profile.d\Zab-suite.sh >nul 2>&1 || (
-    echo.if [[ -z "$MSYSTEM" ^|^| "$MSYSTEM" = MINGW64 ]]; then
-    echo.   source /local64/etc/profile2.local
-    echo.elif [[ -z "$MSYSTEM" ^|^| "$MSYSTEM" = MINGW32 ]]; then
-    echo.   source /local32/etc/profile2.local
-    echo.fi
-)>%instdir%\%msys2%\etc\profile.d\Zab-suite.sh
+if exist %instdir%\msys64\etc\profile.pacnew ^
+    move /y %instdir%\msys64\etc\profile.pacnew %instdir%\msys64\etc\profile
+(
+    echo.case "$MSYSTEM" in
+    echo.*32^) source /local32/etc/profile2.local ;;
+    echo.*64^) source /local64/etc/profile2.local ;;
+    echo.esac
+    echo.case $- in
+    echo.*i*^) ;;
+    echo.*^) export LANG=en_US.UTF-8 ;;
+    echo.esac
+)>%instdir%\msys64\etc\profile.d\Zab-suite.sh
 
 rem compileLocals
 cd %instdir%
@@ -1633,44 +1828,38 @@ title MABSbat
 if exist %build%\compilation_failed del %build%\compilation_failed
 if exist %build%\fail_comp del %build%\compilation_failed
 
-REM Test mklink availability
-set "MSYS="
-mkdir testmklink 2>nul
-mklink /d linkedtestmklink testmklink >nul 2>&1 && (
-    set MSYS="winsymlinks:nativestrict"
-    rmdir /q linkedtestmklink
-)
-rmdir /q testmklink
-
 endlocal & (
 set compileArgs=--cpuCount=%cpuCount% --build32=%build32% --build64=%build64% ^
 --deleteSource=%deleteSource% --mp4box=%mp4box% --vpx=%vpx2% --x264=%x2643% --x265=%x2652% ^
 --other265=%other265% --flac=%flac% --fdkaac=%fdkaac% --mediainfo=%mediainfo% --sox=%sox% ^
 --ffmpeg=%ffmpeg% --ffmpegUpdate=%ffmpegUpdate% --ffmpegChoice=%ffmpegChoice% --mplayer=%mplayer% ^
 --mpv=%mpv% --license=%license2%  --stripping=%stripFile% --packing=%packFile% --rtmpdump=%rtmpdump% ^
---logging=%logging% --bmx=%bmx% --standalone=%standalone% --aom=%aom% --faac=%faac% --ffmbc=%ffmbc% ^
---curl=%curl% --cyanrip=%cyanrip% --redshift=%redshift% --rav1e=%rav1e% --ripgrep=%ripgrep% ^
---dav1d=%dav1d% --vvc=%vvc% --jq=%jq% --jo=%jo% --dssim=%dssim% --avs2=%avs2% --timeStamp=%timeStamp% ^
---noMintty=%noMintty% --ccache=%ccache% --svthevc=%svthevc% --svtav1=%svtav1% --svtvp9=%svtvp9% --xvc=%xvc%
-    set "msys2=%msys2%"
+--logging=%logging% --bmx=%bmx% --standalone=%standalone% --aom=%aom% --faac=%faac% --exhale=%exhale% ^
+--ffmbc=%ffmbc% --curl=%curl% --cyanrip=%cyanrip% --rav1e=%rav1e% --ripgrep=%ripgrep% --dav1d=%dav1d% ^
+--vvc=%vvc% --uvg266=%uvg266% --vvenc=%vvenc% --vvdec=%vvdec% --jq=%jq% --jo=%jo% --dssim=%dssim% ^
+--avs2=%avs2% --dovitool=%dovitool% --hdr10plustool=%hdr10plustool% --timeStamp=%timeStamp% ^
+--noMintty=%noMintty% --ccache=%ccache% --svthevc=%svthevc% ^
+--svtav1=%svtav1% --svtvp9=%svtvp9% --xvc=%xvc% --vlc=%vlc% --libavif=%libavif% --jpegxl=%jpegxl% ^
+--ffmpegPath=%ffmpegPath% --exitearly=%MABS_EXIT_EARLY%
+    @REM --autouploadlogs=%autouploadlogs%
     set "noMintty=%noMintty%"
     if %build64%==yes ( set "MSYSTEM=MINGW64" ) else set "MSYSTEM=MINGW32"
     set "MSYS2_PATH_TYPE=inherit"
-    set "MSYS=%MSYS%"
     if %noMintty%==y set "PATH=%PATH%"
     set "build=%build%"
+    set "instdir=%instdir%"
 )
 if %noMintty%==y (
     call :runBash compile.log /build/media-suite_compile.sh %compileArgs%
-    exit /B %ERRORLEVEL%
 ) else (
-    if exist %CD%\build\compile.log del %CD%\build\compile.log
-    start /I %CD%\%msys2%\usr\bin\mintty.exe -i /msys2.ico -t "media-autobuild_suite" ^
-    --log 2>&1 %CD%\build\compile.log /bin/env MSYSTEM=%MSYSTEM% MSYS2_PATH_TYPE=inherit ^
-    MSYS=%MSYS% /usr/bin/bash ^
+    if exist %build%\compile.log del %build%\compile.log
+    start "compile" /I /LOW %CD%\msys64\usr\bin\mintty.exe -i /msys2.ico -t "media-autobuild_suite" ^
+    --log 2>&1 %build%\compile.log /bin/env MSYSTEM=%MSYSTEM% MSYS2_PATH_TYPE=inherit ^
+    /usr/bin/bash ^
     --login /build/media-suite_compile.sh %compileArgs%
-    exit /B %ERRORLEVEL%
 )
+color
+exit /B %ERRORLEVEL%
 endlocal
 goto :EOF
 
@@ -1694,43 +1883,65 @@ goto :EOF
 
 :writeProfile
 (
+    echo.#!/usr/bin/bash
     echo.MSYSTEM=MINGW%1
     echo.source /etc/msystem
     echo.
     echo.# package build directory
-    echo.LOCALBUILDDIR=/build
+    echo.export LOCALBUILDDIR='/build'
     echo.# package installation prefix
-    echo.LOCALDESTDIR=/local%1
-    echo.export LOCALBUILDDIR LOCALDESTDIR
+    echo.export LOCALDESTDIR='/local%1'
     echo.
     echo.bits='%1bit'
     echo.
+    echo.export CONFIG_SITE=/etc/config.site
     echo.alias dir='ls -la --color=auto'
     echo.alias ls='ls --color=auto'
-    echo.export CC="ccache gcc"
-    echo.export CXX="ccache g++"
+    if %CC%==clang (
+        echo.export CC="ccache clang"
+        echo.export CXX="ccache clang++"
+    ) else (
+        echo.export CC="ccache gcc"
+        echo.export CXX="ccache g++"
+    )
     echo.
     echo.CARCH="${MINGW_CHOST%%%%-*}"
-    echo.CPATH="`cygpath -m $LOCALDESTDIR/include`;`cygpath -m $MINGW_PREFIX/include`"
-    echo.LIBRARY_PATH="`cygpath -m $LOCALDESTDIR/lib`;`cygpath -m $MINGW_PREFIX/lib`"
-    echo.export CPATH LIBRARY_PATH
+    echo.C_INCLUDE_PATH="$(cygpath -pm $LOCALDESTDIR/include:$MINGW_PREFIX/include)"
+    echo.CPLUS_INCLUDE_PATH="$(cygpath -pm $LOCALDESTDIR/include)"
+    echo.LIBRARY_PATH="$(cygpath -pm $LOCALDESTDIR/lib:$MINGW_PREFIX/lib)"
+    echo.export C_INCLUDE_PATH CPLUS_INCLUDE_PATH LIBRARY_PATH
     echo.
     echo.MANPATH="${LOCALDESTDIR}/share/man:${MINGW_PREFIX}/share/man:/usr/share/man"
     echo.INFOPATH="${LOCALDESTDIR}/share/info:${MINGW_PREFIX}/share/info:/usr/share/info"
     echo.
     echo.DXSDK_DIR="${MINGW_PREFIX}/${MINGW_CHOST}"
     echo.ACLOCAL_PATH="${LOCALDESTDIR}/share/aclocal:${MINGW_PREFIX}/share/aclocal:/usr/share/aclocal"
-    echo.PKG_CONFIG="${MINGW_PREFIX}/bin/pkg-config --static"
+    echo.PKG_CONFIG="${MINGW_PREFIX}/bin/pkgconf --keep-system-libs --keep-system-cflags --static"
     echo.PKG_CONFIG_PATH="${LOCALDESTDIR}/lib/pkgconfig:${MINGW_PREFIX}/lib/pkgconfig"
-    echo.CPPFLAGS="-D_FORTIFY_SOURCE=0 -D__USE_MINGW_ANSI_STDIO=1"
-    echo.CFLAGS="-mthreads -mtune=generic -O2 -pipe"
-    echo.CXXFLAGS="${CFLAGS}"
-    echo.LDFLAGS="-pipe -static-libgcc -static-libstdc++"
-    echo.export DXSDK_DIR ACLOCAL_PATH PKG_CONFIG PKG_CONFIG_PATH CPPFLAGS CFLAGS CXXFLAGS LDFLAGS MSYSTEM
+    echo.
+    echo.CFLAGS="-D_FORTIFY_SOURCE=2 -fstack-protector-strong" # security related flags
+    echo.CFLAGS+=" -mtune=generic -O2 -pipe" # performance related flags
+    echo.CFLAGS+=" -D__USE_MINGW_ANSI_STDIO=1" # mingw-w64 specific flags for c99 printf
+    echo.CXXFLAGS="${CFLAGS}" # copy CFLAGS to CXXFLAGS
+    echo.LDFLAGS="${CFLAGS} -static-libgcc" # copy CFLAGS to LDFLAGS
+    echo.case "$CC" in
+    echo.*clang^)
+    echo.    # clang complains about using static-libstdc++ with C files.
+    echo.    LDFLAGS+=" --start-no-unused-arguments -static-libstdc++ --end-no-unused-arguments"
+    echo.    CFLAGS+=" --start-no-unused-arguments -mthreads --end-no-unused-arguments" # mingw-w64 specific flags for windows threads.
+    echo.    CFLAGS+=" -Qunused-arguments" # clang 17.0.1 complains about -mwindows being present during compilation
+    echo.;;
+    echo.*gcc^)
+    echo.    # while gcc doesn't.
+    echo.    LDFLAGS+=" -static-libstdc++"
+    echo.    CFLAGS+=" -mthreads" # mingw-w64 specific flags for windows threads.
+    echo.;;
+    echo.esac
+    echo.# CPPFLAGS used to be here, but cmake ignores it, so it's not as useful.
+    echo.export DXSDK_DIR ACLOCAL_PATH PKG_CONFIG PKG_CONFIG_PATH CFLAGS CXXFLAGS LDFLAGS
     echo.
     echo.export CARGO_HOME="/opt/cargo" RUSTUP_HOME="/opt/cargo"
-    echo.export SCCACHE_DIR="$HOME/.sccache"
-    echo.export CCACHE_DIR="$HOME/.ccache"
+    echo.export CCACHE_DIR="${LOCALBUILDDIR}/cache"
     echo.
     echo.export PYTHONPATH=
     echo.
@@ -1744,10 +1955,9 @@ goto :EOF
     echo.GIT_GUI_LIB_DIR=`cygpath -w /usr/share/git-gui/lib`
     echo.export LANG PATH PS1 HOME GIT_GUI_LIB_DIR
     echo.stty susp undef
-    echo.cd /trunk
     echo.test -f "$LOCALDESTDIR/etc/custom_profile" ^&^& source "$LOCALDESTDIR/etc/custom_profile"
 )>%instdir%\local%1\etc\profile2.local
-%instdir%\%msys2%\usr\bin\dos2unix -q %instdir%\local%1\etc\profile2.local
+%instdir%\msys64\usr\bin\dos2unix -q %instdir%\local%1\etc\profile2.local
 goto :EOF
 
 :writeOption
@@ -1776,33 +1986,36 @@ shift
 set args=%*
 set arg=!args:%log% %command%=!
 if %noMintty%==y (
-    script -e -q --command "exec /usr/bin/bash -lc '%command% $@' -- %arg%" /dev/null | tee "%build%\%log%"
+    start "bash" /B /LOW /WAIT bash %build%\bash.sh "%build%\%log%" "%command%" "%arg%"
 ) else (
     if exist %build%\%log% del %build%\%log%
-    start /I /WAIT %instdir%\%msys2%\usr\bin\mintty.exe -d -i /msys2.ico^
-    --log 2>&1 %build%\%log% /usr/bin/bash -lc "%command% %arg%"
+    start /I /LOW /WAIT %instdir%\msys64\usr\bin\mintty.exe -d -i /msys2.ico ^
+    -t "media-autobuild_suite" --log 2>&1 %build%\%log% /usr/bin/bash -lc ^
+    "%command% %arg%"
 )
 endlocal
 goto :EOF
 
 :getmingw
 setlocal
-if exist %instdir%\%msys2%\mingw%1\bin\gcc.exe GOTO :EOF
+if exist %instdir%\msys64\mingw%1\bin\gcc.exe GOTO :EOF
 echo.-------------------------------------------------------------------------------
 echo.install %1 bit compiler
 echo.-------------------------------------------------------------------------------
+if "%1"=="32" (
+    set prefix=mingw-w64-i686-
+) else set prefix=mingw-w64-x86_64-
 (
-    echo.echo -ne "\033]0;install %1 bit compiler\007"
-    echo.mingwcompiler="$(cat /etc/pac-mingw.pk | sed 's;.*;&:%2;g' | tr '\n\r' '  ')"
+    echo.printf '\033]0;install %1 bit compiler\007'
     echo.[[ "$(uname)" = *6.1* ]] ^&^& nargs="-n 4"
-    echo.echo $mingwcompiler ^| xargs $nargs pacboy -Sw --noconfirm --ask=20 --needed
-    echo.echo $mingwcompiler ^| xargs $nargs pacboy -S --noconfirm --ask=20 --needed
-    echo.sleep ^3
+    echo.sed 's/^^/%prefix%/g' /etc/pac-mingw.pk ^| xargs $nargs pacman -Sw --noconfirm --ask=20 --needed
+    echo.sed 's/^^/%prefix%/g' /etc/pac-mingw.pk ^| xargs $nargs pacman -S --noconfirm --ask=20 --needed
+    echo.sleep 3
     echo.exit
 )>%build%\mingw.sh
 call :runBash mingw%1.log /build/mingw.sh
 
-if not exist %instdir%\%msys2%\mingw%1\bin\gcc.exe (
+if not exist %instdir%\msys64\mingw%1\bin\gcc.exe (
     echo -------------------------------------------------------------------------------
     echo.
     echo.MinGW%1 GCC compiler isn't installed; maybe the download didn't work
@@ -1811,9 +2024,12 @@ if not exist %instdir%\%msys2%\mingw%1\bin\gcc.exe (
     echo -------------------------------------------------------------------------------
     set /P try="try again [y/n]: "
 
-    if [%try%]==[y] (
-        GOTO getmingw %1 %2
-    ) else exit
+    if [%try%]==[y] GOTO getmingw %1
+    exit
 )
 endlocal
+goto :EOF
+
+:resolvePath
+set "resolvePath=%~dpnx1"
 goto :EOF

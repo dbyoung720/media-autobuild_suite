@@ -8,13 +8,13 @@ Most git sources in the suite use GitHub, so if it's down, it's probably useless
 
 ## Download
 
-**[Click here to download latest version](https://github.com/jb-alvarado/media-autobuild_suite/archive/master.zip)**
+**[Click here to download latest version](https://github.com/m-ab-s/media-autobuild_suite/archive/master.zip)**
 
 For information about the compiler environment see the wiki, there you also have a example of how to compile your own tools.
 
 ## Included Tools And Libraries
 
-### [Information about FFmpeg external libraries](https://github.com/jb-alvarado/media-autobuild_suite/wiki/ffmpeg_options.txt)
+### [Information about FFmpeg external libraries](https://github.com/m-ab-s/media-autobuild_suite/wiki/ffmpeg_options.txt)
 
 - FFmpeg (shared or static) with these libraries (all optional, but compiled by default unless said otherwise):
     - Light build:
@@ -23,33 +23,35 @@ For information about the compiler environment see the wiki, there you also have
         - cuda-llvm (built-in)
         - cuvid (built-in)
         - ffnvcodec (git)
+        - libaom (git)
         - libdav1d (git)
-        - libmp3lame (mingw)
-        - libopus (mingw)
-        - libvorbis (mingw)
+        - libfdk-aac (git)
+            - needs non-free license if not LGPL
+        - libmp3lame (mingw-w64)
+        - libopus (mingw-w64)
+        - libvorbis (mingw-w64)
         - libvpx (git)
         - libx264 (git)
-        - libx265 (hg)
+        - libx265 (git)
         - nvdec (built-in)
         - nvenc (built-in)
-        - schannel with gmp (mingw)
+        - schannel with gmp (mingw-w64)
             - enabled by default if openssl, libtls, mbedtls or gnutls aren't enabled
-            - gmp can be switched by gcrypt (mingw) with --enable-gcrypt
+            - gmp can be switched by gcrypt (mingw-w64) with --enable-gcrypt
         - sdl2 (2.0.10) (needed for ffplay)
             - enabled by default, use --disable-sdl2 if unneeded
     - Zeranoe-emulating build (in addition to Light)
-        - avisynth (needs avisynth dll installed)
+        - avisynthplus (needs avisynth dll installed)
         - fontconfig (latest release)
         - only one of these TLS libs (including schannel) can be enabled at once:
-            - openssl (mingw)
+            - openssl (mingw-w64)
                 - preferred to gnutls and to libtls if all three are in options
                 - needs non-GPL license
             - libtls (from libressl) (latest release)
                 - needs non-GPL license
-            - mbedtls (mingw)
+            - mbedtls (mingw-w64)
                 - preferred to gnutls if GPLv3 license is chosen
             - gnutls (latest release)
-        - libaom (git)
         - libass (git)
             - by default with DirectWrite backend
             - if --enable-fontconfig, fontconfig backend included
@@ -58,66 +60,70 @@ For information about the compiler environment see the wiki, there you also have
             - BD-J support requires installation of Java JDK
             - BD-J support after compilation probably only requires JRE (untested)
         - libfreetype (latest release)
+        - libgsm (mingw-w64)
         - libmfx (git)
-        - libmodplug (mingw)
-        - libopencore-amr(nb/wb) (mingw)
-        - libopenjpeg2 (mingw)
-        - libopenmpt (svn from beta release)
-        - libsnappy (mingw)
+        - libmodplug (mingw-w64)
+        - libopencore-amr(nb/wb) (mingw-w64)
+        - libopenjpeg2 (mingw-w64)
+        - libopenmpt (git tag)
+        - librav1e (git)
+        - libsnappy (mingw-w64)
         - libsoxr (git)
-        - libspeex (mingw)
-        - libtheora (mingw)
-        - libtwolame (mingw)
+        - libspeex (mingw-w64)
+        - libsrt (git)
+        - libsvtav1 (git)
+        - libtheora (mingw-w64)
+        - libtwolame (mingw-w64)
         - libvidstab (git snapshot)
+        - libvmaf (git)
         - libvo-amrwbenc (0.1.3)
-        - libwavpack (mingw)
         - libwebp (git)
-        - libxml2 (mingw)
-        - libxvid (1.3.5)
+        - libxml2 (mingw-w64)
+        - libxvid (1.3.7)
         - libzimg (git)
     - Full build (in addition to Zeranoe)
-        - chromaprint (mingw)
+        - chromaprint (mingw-w64)
         - cuda filters (needs CUDA SDK installed)
             - needs non-free license
-        - decklink (10.9.3)
+        - decklink (12.3)
             - needs non-free license
         - frei0r (git)
-        - ladspa (mingw)
+        - ladspa (mingw-w64)
+        - libaribb24 (git)
         - libbs2b (3.1.0)
-        - libcaca (mingw)
-        - libcdio (mingw)
-        - libcodec2 (0.8)
+        - libcaca (mingw-w64)
+        - libcdio (mingw-w64)
+        - libcodec2 (git)
         - libdavs2 (git)
-        - libfdk-aac (git)
-            - needs non-free license if not LGPL
         - libflite (git)
         - libfribidi (latest release)
+        - libglslang (git)
         - libgme (git snapshot)
-        - libgsm (mingw)
         - libilbc (git snapshot)
+        - libjxl (git)
         - libkvazaar (git)
         - libmysofa (git)
             - needed for sofalizer filter
         - libnpp (needs CUDA SDK installed)
             - needs non-free license
         - libopenh264 (official binaries)
-        - librav1e (git)
+        - librist (git)
         - librtmp (git)
         - librubberband (git snapshot)
-        - libsrt (git)
         - libssh (broken)
-        - libsvtav1 (git) (using non-upstream patch)
         - libsvthevc (git) (using non-upstream patch)
+        - libsvtvp9 (git) (using non-upstream patch)
         - libtesseract (git)
-        - libvmaf (git)
-        - libxavs (svn snapshot)
+        - libuavs3d (git)
+        - libxavs (git)
         - libxavs2 (git)
-        - libzmq (mingw)
+        - libzmq (mingw-w64)
         - libzvbi (0.2.35)
         - openal (git)
         - opencl (from system)
         - opengl (from system)
-        - vapoursynth (R48)
+        - vapoursynth (R57)
+        - vulkan (git)
 
 - other tools
     - aom (git)
@@ -126,16 +132,22 @@ For information about the compiler environment see the wiki, there you also have
     - cyanrip (git)
     - dav1d (git)
     - dssim (git)
+    - exhale (git)
     - faac (1.30)
     - fdk-aac (git)
     - ffmbc (git) (unsupported)
     - flac (git)
     - haisrt tools (git)
     - jo (git)
+    - jpeg-xl tools (git)
     - jq (git)
     - kvazaar (git)
     - lame (3.100)
     - libaacs (git) (shared)
+    - libavif (git) with following encoders/decoders:
+        - rav1e (enc only)
+        - aom (enc/dec)
+        - dav1d (dec only)
     - libbdplus (git) (shared)
     - mediainfo cli (git)
     - mp4box (git)
@@ -144,25 +156,24 @@ For information about the compiler environment see the wiki, there you also have
         - Base build (ffmpegChoice=2 or 3)
             - ANGLE Headers (git)
                 - requires ANGLE shared libraries from somewhere else (i.e. Chrome, Firefox) for gpu-context=angle support
-            - lcms2 (mingw)
+            - lcms2 (mingw-w64)
             - libass (git)
             - libbluray (git)
                 - BD-J support requires installation of Java JDK
                 - BD-J support after compilation probably only requires JRE (untested)
-            - luajit (mingw)
+            - luajit (mingw-w64)
             - mujs (git)
             - rubberband (git snapshot)
-            - uchardet (mingw)
+            - uchardet (mingw-w64)
             - vulkan, shaderc, spirv-cross, libplacebo (git)
-            - vapoursynth (R48)
+            - vapoursynth (R52)
         - Full build (ffmpegChoice=4)
             - dvdnav (git)
-            - libarchive (mingw)
+            - libarchive (mingw-w64)
             - shared libmpv
             - openal (git)
     - opus-tools (git)
     - rav1e (git)
-    - redshift (git)
     - ripgrep (git)
     - rtmpdump (git)
     - sox (14.4.2)
@@ -170,15 +181,16 @@ For information about the compiler environment see the wiki, there you also have
     - svt-hevc (git)
     - svt-av1 (git)
     - tesseract (git)
+    - uvg266 (git)
+    - vvenc & vvdec (git)
     - vorbis-tools (git snapshot)
     - vpx (VP8 and VP9 8, 10 and 12 bit) (git)
     - vvc tools (git)
     - webp tools (git)
     - x264 (8 and 10 bit, with l-smash [mp4 output], lavf and ffms2) (git)
-    - x265 (8, 10 and 12 bit) (hg)
-        - includes svt-hevc encoder if enabled
+    - x265 (8, 10 and 12 bit) (git)
     - xvc (git) (unsupported)
-    - xvid (1.3.5)
+    - xvid (1.3.7)
 
 --------
 
@@ -186,12 +198,14 @@ For information about the compiler environment see the wiki, there you also have
 
 --------
 
-- Windows 32/64-bits (tested with Win10 64-bits; 32-bits is not tested at all by anyone, avoid)
+- Windows 64-bits (tested with Win10 64-bits)
+  - 32-bit hosts are no longer supported.
 - NTFS drive
 - 13GB+ disk space for a full 32 and 64-bit build, 8GB+ for 64-bit
 - 4GB+ RAM
 - At least Powershell 4, Powershell core is not supported at this time
   - Powershell 5.1 can be downloaded [here](https://www.microsoft.com/en-us/download/details.aspx?id=54616)
+
 --------
 
 ## Information
@@ -209,28 +223,26 @@ I use some jscript parts from nu774:
 
 Thanks to all of them!
 
-This Windows Batchscript setups a MinGW/GCC compiler environment for building ffmpeg and other media tools under Windows.
+This Windows Batchscript setups a Mingw-w64/GCC compiler environment for building ffmpeg and other media tools under Windows.
 After building the environment it retrieves and compiles all tools. All tools get static compiled, no external .dlls needed (with some optional exceptions)
 
 How to use it:
 
-- Download the file, and extract it to your target folder or `git clone` the project. Compilers and tools will get installed there. Please make sure you use a folder without space characters. A good place is: c:\mingw
+- Download the file, and extract it to your target folder or `git clone` the project. Compilers and tools will get installed there. Please make sure you use a folder without space characters. A good place might be: c:\mabs
 - Double click the media-autobuild_suite.bat file
-- Select the toolchain you'll want (select the one your operating system is on, if you don't know it's probably 64-bit)
 - Select if you want to compile for Windows 32-bit, 64-bit or both
 - Select if you want to compile non-free tools like "fdk aac"
 - Select the numbers of CPU (cores) you want to use
-- Wait a little bit, and hopefully after a while you'll find all your "*.exe" tools under local32\bin-(audio/global/video) or local64\bin-(audio/global/video)
+- Wait a little bit, and hopefully after a while you'll find all your "*.exe" tools under local32\bin-(audio|global|video) or local64\bin-(audio|global|video)
 
 The Script writes a ini-file, so you only need to make these choices the first time what you want to build.
 
-For all you need ~7 GB disk space.
 The script doesn't build any registry key or system variables, when you don't need it any more you can delete the folder and your system will be clean.
 Building everything from scratch takes about ~3 hours depending on what is enabled.
 
 Check [forcing-recompilations](./doc/forcing-recompilations.md) to check how you can force a rebuild of all libs/binaries.
 
-To save a bit of space you can delete, after compiling, all source folders (except the folders with a "-git", "-svn" or "-hg" on end) in /build. There's an option in the .bat for the script to remove these folders automatically.
+To save a bit of space you can delete, after compiling, all source folders (except the folders with a "-git" or "-svn" on end) in /build. There's an option in the .bat for the script to remove these folders automatically.
 
 Have fun!
 
@@ -240,10 +252,10 @@ Have fun!
 
 If there's some error during compilation follow these steps:
 
-1. Make sure you're using the latest version of this suite by downloading the [latest version](https://github.com/jb-alvarado/media-autobuild_suite/archive/master.zip) and replacing all files with the new ones;
+1. Make sure you're using the latest version of this suite by downloading the [latest version](https://github.com/m-ab-s/media-autobuild_suite/archive/master.zip) and replacing all files with the new ones;
 2. If you know which part it's crashing on, delete that project's folder in /build and run the script again (ex: if x264 is failing, try deleting x264-git folder in /build);
-3. If it still doesn't work, [create an issue](https://github.com/jb-alvarado/media-autobuild_suite/issues/new) and paste the URL to `logs.zip` that the script gives or attach the file yourself to the issue page.
-4. If the problem isn't reproducible by the contributors of the suite, it's probably a problem on your side. Delete /msys32, /msys64, /local32 and /local64 if they exist. /build is usually safe to keep and saves time;
+3. If it still doesn't work, [create an issue](https://github.com/m-ab-s/media-autobuild_suite/issues/new) and paste the URL to `logs.zip` that the script gives or attach the file yourself to the issue page.
+4. If the problem isn't reproducible by the contributors of the suite, it's probably a problem on your side. Delete /msys64, /local32 and /local64 if they exist. /build is usually safe to keep and saves time;
 5. If the problem is reproducible, it could be a problem with the package itself or the contributors will find a way to probably make it work.
 6. If you compile with `--enable-libnpp` and/or `--enable-cuda-nvcc`, see [Notes about CUDA SDK](#notes-about-cuda-sdk)
 
@@ -253,7 +265,7 @@ If there's some error during compilation follow these steps:
 
 `media-autobuild_suite.bat`
 
-- This file sets up the msys2 system and the compiler environment. For normal use you only have to start this file. Every time you start this batch file it runs through the process, but after the first time it only checks some variables and run updates to the MinGW environment. After that it only compiles the tools that get updates from svn/git/hg.
+- This file sets up the msys2 system and the compiler environment. For normal use you only have to start this file. Every time you start this batch file it runs through the process, but after the first time it only checks some variables and run updates to the MinGW environment. After that it only compiles the tools that get updates from git.
 
 `/build/media-autobuild_suite.ini`
 
@@ -265,7 +277,7 @@ If there's some error during compilation follow these steps:
 
 `/build/media-suite_update.sh`
 
-- This script runs every time you run the batch file. It checks for updates to the MinGW environment.
+- This script runs every time you run the batch file. It checks for updates from msys2's pacman etc.
 
 `/build/media-suite_helper.sh`
 
@@ -295,9 +307,10 @@ Using custom patches is not officially supported, if you do use custom patches, 
 
 --------
 
-- To use a custom patch, create a script within the build folder named `<repository's name>_extra.sh`.
-  - For ffmpeg, the folder name would be ffmpeg-git, but the repository's name would be ffmpeg.
-  - For game-music-emu, the folder name would be game-music-emu-0.6.2 and the repository's name would be game-music-emu
+- To use a custom patch, within the build folder, create a script with the filename: `<repository's name>_extra.sh`.
+  - For ffmpeg, the folder name is ffmpeg-git, but the repository's name would be ffmpeg: `ffmpeg_extra.sh`.
+  - For game-music-emu, the folder name is game-music-emu-0.6.2, but the repository's name would be game-music-emu: `game-music-emu_extra.sh`
+  - Case-sensitivity applies, so for the folder name SVT-VP9-git (repo name SVT-VP9), the script filename would be: `SVT-VP9_extra.sh`
 
 - The commands will run in the cloned/unzipped folder unless otherwise stated. (flac_extra.sh would run commands within flac-git)
 
@@ -378,10 +391,10 @@ _pre_configure(){
 
 _post_make(){
     # Don't run configure again.
-    touch "$(get_first_subdir)/do_not_reconfigure"
+    touch "$(get_first_subdir -f)/do_not_reconfigure"
     # Don't clean the build folder on each successive run.
     # This is for if you want to keep the current build folder as is and just recompile only.
-    touch "$(get_first_subdir)/do_not_clean"
+    touch "$(get_first_subdir -f)/do_not_clean"
 }
 ```
 
@@ -394,13 +407,24 @@ Beware as they may change in the future.
 
 ### This is for cuda-nvcc and libnpp, not for NVENC, it is built with ffmpeg by default
 
-For `--enable-cuda-nvcc` and `--enable-libnpp` to work, you need NVIDIA's [CUDA SDK](https://developer.nvidia.com/cuda-toolkit) installed with `CUDA_PATH` variable to be set system-wide and VS2017 installed which should come with vswhere.exe. If for some reason `CUDA_PATH` isn't set and/or `vswhere.exe` isn't installed, you need to export the `CUDA_PATH` variable path using the above mentioned user files and manually export the correct `PATH` including the absolute cygpath-converted path to MSVC's `cl.exe`.
+For `--enable-cuda-nvcc` and `--enable-libnpp` to work, you need NVIDIA's [CUDA SDK](https://developer.nvidia.com/cuda-toolkit) installed with `CUDA_PATH` variable to be set system-wide (Usually set by default on CUDA SDK install) and VS2017 or better installed which should come with `vswhere.exe`.\
+If for some reason `CUDA_PATH` isn't set and/or `vswhere.exe` isn't installed, you need to export the `CUDA_PATH` variable path using the above mentioned user files and manually export the correct `PATH` including the absolute `cygpath` converted path to MSVC's `cl.exe`.
 
-### You do not need to do the following if you installed the SDK with the default locations etc
+### You do not need to do the following if you installed the SDK with the default locations etc and you have 8.3 short paths enabled or if you installed to a directory without any spaces
+
+If you did not understand any of the words above, assume the best and hope the compilation will succeed the first time, else try reinstalling the SDK and MSVC to a path without any spaces.
+
+You will only need to be worried if running the following command in the mintty terminal produces a path with a space or if you have 8.3 short paths disabled.
+
+```bash
+cygpath -sm "$CUDA_PATH"
+```
+
+If running the above command produces a path with a space, you will need to either disable cuda/npp stuff or reinstall your cuda sdk to a path without spaces.
 
 ### Nothing should be disabled manually when installing CUDA SDK as disabling random things can cause the compilation to fail
 
-For example, if you need to manually set the CUDA_PATH and include in the PATH the binaries for MSVC `cl.exe` and `nvcc.exe`, add this bit of bash script inside a text file in `/local64/etc/custom_profile`:
+For example, if you need to manually set the `CUDA_PATH` and include in the `PATH` the binaries for MSVC `cl.exe` and `nvcc.exe`, add this bit of bash script inside a text file in `/local64/etc/custom_profile`:
 
 ```bash
 # adapt these to your environment
@@ -417,11 +441,3 @@ export CUDA_PATH=$(cygpath -sm "${_cuda_basepath}")/${_cuda_version}
 export PATH=$PATH:$(dirname "$(cygpath -u "\\${_msvc_basepath}\\${_msvc_version}\bin\Host\\${_msvc_hostarch}\\${_msvc_targetarch}\cl.exe")")
 export PATH=$PATH:$CUDA_PATH/bin
 ```
-
-## References
-
---------
-
-<http://ingar.satgnu.net/devenv/mingw32/base.html>
-
-<http://kemovitra.blogspot.co.at/2009/08/mingw-to-compile-ffmpeg.html>
