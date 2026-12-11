@@ -1,5 +1,5 @@
 #!/bin/bash
-# shellcheck disable=SC2154,SC2120,SC2119,SC2034,SC1090,SC1117,SC2030,SC2031
+# shellcheck disable=SC2154,SC2120,SC2119,SC2034,SC1090,SC2030,SC2031,SC2086,SC2016,SC2295,SC2046
 
 if [[ -z ${MSYS+x} ]]; then
     export MSYS=winsymlinks:nativestrict
@@ -28,9 +28,6 @@ if test -n "$(tput colors)" && test "$(tput colors)" -ge 8; then
     reset=$(tput sgr0)
 fi
 ncols=72
-
-[[ -f "$LOCALBUILDDIR"/grep.exe ]] &&
-    rm -f "$LOCALBUILDDIR"/{7za,wget,grep}.exe
 
 do_simple_print() {
     local plain=false formatString dateValue newline='\n' OPTION OPTIND
@@ -96,12 +93,12 @@ set_title() {
 }
 
 do_exit_prompt() {
-    if [[ -n $build32$build64 ]]; then # meaning "executing this in the suite's context"
+    if [[ $suiteMode == yes ]]; then
         create_diagnostic
         zip_logs
     fi
     do_prompt "$*"
-    [[ -n $build32$build64 ]] && exit 1
+    [[ $suiteMode == yes ]] && exit 1
 }
 
 cd_safe() {
@@ -124,15 +121,6 @@ test_newer() {
     return 1
 }
 
-# vcs_get_current_type /build/myrepo
-vcs_get_current_type() {
-    git -C "${1:-$PWD}" rev-parse --is-inside-work-tree > /dev/null 2>&1 &&
-        echo "git" &&
-        return 0
-    echo "unknown"
-    return 1
-}
-
 # check_valid_vcs /build/ffmpeg-git
 check_valid_vcs() {
     [[ -d ${1:-$PWD}/.git ]] &&
@@ -152,7 +140,7 @@ vcs_test_remote() {
 vcs_clean() {
     GIT_TERMINAL_PROMPT=0 \
         git -C "${1:-$PWD}" clean -dffxq \
-        -e{recently_{updated,checked},build_successful*,*.{patch,diff},custom_updated,**/ab-suite.*.log} "$@"
+        -e{recently_{updated,checked},build_successful*,*.{patch,diff},custom_updated,do_not_build,**/ab-suite.*.log} "$@"
 }
 
 # vcs_get_latest_tag "libopenmpt-*"
@@ -169,10 +157,15 @@ vcs_get_latest_tag() {
 
 # vcs_set_url https://github.com/FFmpeg/FFmpeg.git
 vcs_set_url() {
-    if vcs_test_remote "$1"; then
+    local conf
+    conf=$'\n'$(git config --get-regexp '^remote\.origin\.(url|fetch|followremotehead)$')$'\n'
+    if [[ $conf != *$'\n'"remote.origin.url $1"$'\n'* ]] && vcs_test_remote "$1"; then
         git remote set-url origin "$1"
     fi
-    git config remote.origin.fetch "+refs/heads/*:refs/remotes/origin/*"
+    [[ $conf == *$'\nremote.origin.fetch +refs/heads/*:refs/remotes/origin/*\n'* ]] ||
+        git config remote.origin.fetch "+refs/heads/*:refs/remotes/origin/*"
+    [[ $conf == *$'\nremote.origin.followremotehead always\n'* ]] ||
+        git config remote.origin.followremotehead always
 }
 
 # vcs_clone https://gitlab.com/libtiff/libtiff.git tiff v4.1.0
@@ -187,7 +180,7 @@ vcs_clone() (
     *i*) unset GIT_TERMINAL_PROMPT ;;
     *) export GIT_TERMINAL_PROMPT=0 ;;
     esac
-    git clone "$vcsURL" "$vcsFolder-git"
+    git clone --filter=tree:0 "$vcsURL" "$vcsFolder-git"
     git -C "$vcsFolder-git" reset --hard "${3:-origin/HEAD}"
     check_valid_vcs "$vcsFolder-git"
 )
@@ -206,7 +199,6 @@ vcs_fetch() (
     set -x
     [[ -f $(git rev-parse --git-dir)/shallow ]] && unshallow="--unshallow" || unshallow=''
     git fetch --all -Ppft $unshallow
-    git remote set-head -a origin
 )
 
 # do_mabs_clone "$vcsURL" "$vcsFolder" "$ref"
@@ -236,7 +228,7 @@ vcs_ref_to_hash() (
 #   do_vcs "url#branch|revision|tag|commit=NAME[ folder]" "folder"
 do_vcs() {
     local vcsURL=${1#*::} vcsFolder=$2 vcsCheck=("${_check[@]}")
-    local vcsBranch=${vcsURL#*#} ref=origin/HEAD
+    local vcsBranch=${vcsURL#*#} ref=origin/HEAD commit='' refmsg=''
     local deps=("${_deps[@]}") && unset _deps
     [[ $vcsBranch == "$vcsURL" ]] && unset vcsBranch
     local vcsPotentialFolder=${vcsURL#* }
@@ -247,6 +239,8 @@ do_vcs() {
     : "${vcsFolder:=$(basename "$vcsURL" .git)}"  # else just grab from the url like git normally does
 
     if [[ -n $vcsBranch ]]; then
+        commit=${vcsBranch##*commit=}
+        [[ $vcsBranch == "$commit" ]] && unset commit
         ref=${vcsBranch##*=}
         unset vcsBranch
     fi
@@ -261,22 +255,27 @@ do_vcs() {
 
     # try to see if we can "resolve" the currently provided ref to a commit,
     # excluding special tags that we will resolve later. Ignore it if it's
-    # a specific head. glslang's HEAD != their main branch somehow.
+    # a specific head.
     case $ref in
     LATEST | GREATEST | *\**) ;;
     origin/HEAD | origin/* | HEAD) ;;
     *) ref=$(vcs_ref_to_hash "$vcsURL" "$ref" "$vcsFolder") ;;
     esac
 
+    if [[ -n $commit ]]; then
+        ref=$commit
+        refmsg="with ref $ref"
+    fi
+
     if ! check_valid_vcs "$vcsFolder-git"; then
         rm -rf "$vcsFolder-git"
-        do_print_progress "  Running git clone for $vcsFolder"
+        do_print_progress "  Running git clone for $vcsFolder $refmsg"
         if ! do_mabs_clone "$vcsURL" "$vcsFolder" "$ref"; then
             echo "$vcsFolder git seems to be down"
             echo "Try again later or <Enter> to continue"
             do_prompt "if you're sure nothing depends on it."
             unset_extra_script
-            return
+            return 1
         fi
         touch "$vcsFolder-git"/recently_{updated,checked}
     fi
@@ -293,7 +292,7 @@ do_vcs() {
     vcs_set_url "$vcsURL"
     log -q git.fetch vcs_fetch
     oldHead=$(vcs_get_merge_base "$ref")
-    do_print_progress "  Running git update for $vcsFolder"
+    do_print_progress "  Running git update for $vcsFolder $refmsg"
     log -q git.reset vcs_reset "$ref"
     newHead=$(vcs_get_current_head "$PWD")
 
@@ -301,11 +300,7 @@ do_vcs() {
 
     if [[ $oldHead != "$newHead" || -f custom_updated ]]; then
         touch recently_updated
-        rm -f ./build_successful{32,64}bit{,_*}
-        if [[ $build32$build64$bits == yesyes64bit ]]; then
-            new_updates=yes
-            new_updates_packages="$new_updates_packages [$vcsFolder]"
-        fi
+        rm -f ./build_successful64bit{,_*}
         {
             echo "$vcsFolder"
             git log --no-merges --pretty="%ci: %an - %h%n    %s" "$oldHead..$newHead"
@@ -331,66 +326,12 @@ do_vcs() {
     return 0
 }
 
-# get source from VCS to a local subfolder
-# example:
-#   do_vcs_local "url#branch|revision|tag|commit=NAME" "subfolder"
-do_vcs_local() {
-    local vcsURL=${1#*::} vcsFolder=$2 vcsCheck=("${_check[@]}")
-    local vcsBranch=${vcsURL#*#} ref=origin/HEAD
-    local deps=("${_deps[@]}") && unset _deps
-    [[ $vcsBranch == "$vcsURL" ]] && unset vcsBranch
-    vcsURL=${vcsURL%#*}
-    : "${vcsFolder:=$(basename "$vcsURL" .git)}"
-
-    if [[ -n $vcsBranch ]]; then
-        ref=${vcsBranch##*=}
-        [[ ${vcsBranch%%=*}/$ref == branch/${ref%/*} ]] && ref=origin/$ref
-    fi
-
-    rm -f "$vcsFolder/custom_updated"
-
-    # try to see if we can "resolve" the currently provided ref, minus the origin/ part,
-    # if so, set ref to the ref on the origin, this might make it harder for people who
-    # want use multiple remotes other than origin. Converts ref=develop to ref=origin/develop
-    # ignore those that use the special tags/branches
-    case $ref in
-    LATEST | GREATEST | *\**) ;;
-    *) git ls-remote --exit-code "$vcsURL" "${ref#origin/}" > /dev/null 2>&1 && ref=origin/${ref#origin/} ;;
-    esac
-
-    if ! check_valid_vcs "$vcsFolder"; then
-        rm -rf "$vcsFolder"
-        rm -rf "$vcsFolder-git"
-        do_print_progress "  Running git clone for $vcsFolder"
-        if ! do_mabs_clone "$vcsURL" "$vcsFolder" "$ref"; then
-            echo "$vcsFolder git seems to be down"
-            echo "Try again later or <Enter> to continue"
-            do_prompt "if you're sure nothing depends on it."
-            # unset_extra_script
-            return
-        fi
-        mv "$vcsFolder-git" "$vcsFolder"
-        touch "$vcsFolder"/recently_{updated,checked}
-    fi
-
-    cd_safe "$vcsFolder"
-
-    vcs_set_url "$vcsURL"
-    log -q git.fetch vcs_fetch
-    oldHead=$(vcs_get_merge_base "$ref")
-    do_print_progress "  Running git update for $vcsFolder"
-    log -q git.reset vcs_reset "$ref"
-    newHead=$(vcs_get_current_head "$PWD")
-
-    vcs_clean
-
-    cd ..
-
-    return 0
+do_git_submodule() {
+    log -q git.submodule git submodule update --jobs "$cpuCount" --filter=tree:0 --init --recursive
 }
 
 guess_dirname() {
-    expr "$1" : '\(.\+\)\.\(tar\(\.\(gz\|bz2\|xz\|lz\)\)\?\|7z\|zip\)$'
+    expr "$1" : '\(.\+\)\.\(tar\(\.\(gz\|bz2\|xz\|lz\)\)\?\|7z\|zip\|rar\)$'
 }
 
 check_hash() {
@@ -417,7 +358,7 @@ check_hash() {
 
 # get wget download
 do_wget() {
-    local nocd=false norm=false quiet=false notmodified=false hash
+    local nocd=false norm=false quiet=false notmodified=false noextract=false hash
     while true; do
         case $1 in
         -c) nocd=true && shift ;;
@@ -425,6 +366,7 @@ do_wget() {
         -q) quiet=true && shift ;;
         -h) hash="$2" && shift 2 ;;
         -z) notmodified=true && shift ;;
+        -n) noextract=true && shift ;;
         --)
             shift
             break
@@ -493,7 +435,7 @@ do_wget() {
     done
 
     $norm || add_to_remove "$(pwd)/$archive"
-    do_extract "$archive" "$dirName"
+    $noextract || do_extract "$archive" "$dirName"
     ! $norm && [[ -n $dirName ]] && ! $nocd && add_to_remove
     [[ -z $response_code || $response_code != "304" ]] && return 0
 }
@@ -501,11 +443,16 @@ do_wget() {
 real_extract() {
     local archive="$1" dirName="$2" archive_type strip_comp=''
     [[ -z $archive ]] && return 1
-    archive_type=$(expr "$archive" : '.\+\(tar\(\.\(gz\|bz2\|xz\|lz\)\)\?\|7z\|zip\)$')
-    [[ ! $dirName ]] && dirName=$(guess_dirname "$archive" || echo "${archive}")
+    case $archive in
+    *.tar.*) archive_type=tar.${archive##*.} ;;
+    *) archive_type=${archive##*.} ;;
+    esac
     case $archive_type in
-    zip | 7z)
+    zip | 7z | rar | gz | bz2 | xz)
         7z x -aoa -o"$dirName" "$archive"
+        case $archive_type in
+        gz | bz2 | xz) return ;;
+        esac
         ;;
     tar*)
         [[ -n $dirName && ! -d $dirName ]] && mkdir -p "$dirName"
@@ -534,20 +481,25 @@ real_extract() {
 do_extract() {
     local nocd="${nocd:-false}"
     local archive="$1" dirName="$2"
-    # accepted: zip, 7z, tar, tar.gz, tar.bz2 and tar.xz
+    # accepted: zip, 7z, rar, tar, tar.gz, tar.bz2, tar.xz, tar.lz, gz, bz2 and xz
+    case $archive in
+    *.tar.gz | *.tar.bz2 | *.tar.xz) ;;
+    *.gz | *.bz2 | *.xz)
+        log "extract" real_extract "$archive" "${dirName:-.}"
+        [[ -z $dirName ]] || $nocd || cd_safe "$dirName"
+        return
+        ;;
+    esac
     [[ -z $dirName ]] && dirName=$(guess_dirname "$archive")
     if [[ $dirName != "." && -d $dirName ]]; then
-        if [[ $build32 == "yes" && ! -f \
-            "$dirName/build_successful32bit${flavor:+_$flavor}" ]]; then
-            rm -rf "$dirName"
-        elif [[ $build64 == "yes" && ! -f \
+        if [[ $suiteMode == yes && ! -f \
             "$dirName/build_successful64bit${flavor:+_$flavor}" ]]; then
             rm -rf "$dirName"
         fi
     elif [[ -d $dirName ]]; then
         $nocd || cd_safe "$dirName"
         return 0
-    elif ! expr "$archive" : '.\+\(tar\(\.\(gz\|bz2\|xz\|lz\)\)\?\|7z\|zip\)$' > /dev/null; then
+    elif ! expr "$archive" : '.\+\(tar\(\.\(gz\|bz2\|xz\|lz\)\)\?\|7z\|zip\|rar\)$' > /dev/null; then
         return 0
     fi
     log "extract" real_extract "$archive" "$dirName"
@@ -573,7 +525,7 @@ do_wget_sf() {
 do_strip() {
     local cmd exts nostrip file
     local cmd=(strip)
-    local nostrip="x265|x265-numa|ffmpeg|ffprobe|ffplay"
+    local nostrip="x265|ffmpeg|ffprobe|ffplay"
     local exts="exe|dll|com|a"
     [[ -f $LOCALDESTDIR/bin-video/mpv.exe.debug ]] && nostrip+="|mpv"
     for file; do
@@ -591,7 +543,7 @@ do_strip() {
             [[ ! $file =~ ($nostrip)\.exe$ ]]; then
             cmd+=(--strip-all)
         elif [[ $file =~ \.dll$ ]] ||
-            [[ $file =~ x265(|-numa)\.exe$ ]]; then
+            [[ $file =~ x265\.exe$ ]]; then
             cmd+=(--strip-unneeded)
         elif ! disabled debug && [[ $file =~ \.a$ ]]; then
             cmd+=(--strip-debug)
@@ -599,18 +551,18 @@ do_strip() {
             file=""
         fi
         [[ $file ]] &&
-            { eval "${cmd[@]}" "$file" 2> /dev/null ||
-                eval "${cmd[@]}" "$file" -o "$file.stripped" 2> /dev/null; }
+            { "${cmd[@]}" "$file" 2> /dev/null ||
+                "${cmd[@]}" "$file" -o "$file.stripped" 2> /dev/null; }
         [[ -f ${file}.stripped ]] && mv -f "${file}"{.stripped,}
     done
 }
 
 do_pack() {
     local file
-    local cmd=(/opt/bin/upx -9 -qq)
+    local cmd=("$MINGW_PREFIX"/bin/upx -9 -qq)
     local nopack=""
     local exts="exe|dll"
-    [[ $bits == 64bit ]] && enabled_any libtls openssl && nopack="ffmpeg|mplayer|mpv"
+    enabled_any libtls openssl && nopack="ffmpeg|mpv"
     for file; do
         if [[ $file =~ \.($exts)$ && ! $file =~ ($nopack)\.exe$ ]]; then
             do_print_progress Packing with UPX
@@ -628,13 +580,13 @@ do_pack() {
         else
             file=""
         fi
-        [[ $file ]] && eval "${cmd[@]}" "$file"
+        [[ $file ]] && "${cmd[@]}" "$file"
     done
 }
 
 do_zipman() {
     local file files
-    local man_dirs=(/local{32,64}/share/man)
+    local man_dirs=(/local64/share/man)
     files=$(find "${man_dirs[@]}" -type f \! -name "*.gz" \! -name "*.db" \! -name "*.bz2" 2> /dev/null)
     for file in $files; do
         gzip -9 -n -f "$file"
@@ -666,10 +618,10 @@ do_checkIfExist() {
         [[ $stripping == y ]] && do_strip "${check[@]}"
         [[ $packing == y ]] && do_pack "${check[@]}"
         do_print_status "└ $packetName" "$blue" "Updated"
-        [[ $build32 == yes || $build64 == yes ]] && [[ -d $packageDir ]] &&
+        [[ $suiteMode == yes ]] && [[ -d $packageDir ]] &&
             touch "$buildSuccessFile"
     else
-        [[ $build32 == yes || $build64 == yes ]] && [[ -d $packageDir ]] &&
+        [[ $suiteMode == yes ]] && [[ -d $packageDir ]] &&
             rm -f "$buildSuccessFile"
         do_print_status "└ $packetName" "$red" "Failed"
         if ${_notrequired:-false}; then
@@ -693,6 +645,9 @@ file_installed() {
         ;;
     *.pc)
         file="lib/pkgconfig/$1"
+        if [[ ! -e $LOCALDESTDIR/$file && -e $LOCALDESTDIR/share/pkgconfig/$1 ]]; then
+            file="share/pkgconfig/$1"
+        fi
         ;;
     *.a | *.la | *.lib)
         file="lib/$1"
@@ -748,7 +703,7 @@ pc_exists() {
         local _pkg=${opt%% *}
         local _check=${opt#$_pkg}
         [[ $_pkg == "$_check" ]] && _check=""
-        [[ $_pkg == *.pc ]] || _pkg="${LOCALDESTDIR}/lib/pkgconfig/${_pkg}.pc"
+        [[ $_pkg == *.pc ]] || _pkg="$(file_installed "${_pkg}.pc")"
         $PKG_CONFIG --exists --silence-errors "${_pkg}${_check}" || return
     done
 }
@@ -814,52 +769,56 @@ do_pkgConfig() {
     fi
 }
 
-do_readoptionsfile() {
-    local filename="$1"
-    if [[ -f $filename ]]; then
-        sed -r '# remove commented text
-                s/#.*//
-                # delete empty lines
-                /^\s*$/d
-                # remove leading whitespace
-                s/^\s+//
-                # remove trailing whitespace
-                s/\s+$//
-                ' "$filename" | tr -d '\r' # cut cr out from any crlf files
-        echo "Imported options from ${filename##*/}" >&2
-    fi
-}
+do_readoptionsfile() (
+    filename="$1"
+    [[ -f $filename ]] || return 1
+    sed -E '# remove commented text
+            s/#.*//
+            # remove leading whitespace
+            s/^\s+//
+            # remove trailing whitespace
+            s/\s+$//
+            # strip carriage return
+            s/\r$//
+            # delete empty lines
+            /^\s*$/d
+            ' "$filename"
+    echo "Imported options from ${filename##*/}" >&2
+)
 
-do_readbatoptions() {
-    local varname="$1"
-    # shellcheck disable=SC1117
-    printf '%s\n' "${bat[@]}" |
-        sed -En "/set ${varname}=/,/[^^]$/p" |
-        sed -E "/^:/d;s/(set ${varname}=| \\^|\")//g;s/ /\\n/g" |
-        sed -E '/^#/d;/^[^-]/{s/^/--enable-/g}'
-}
+do_readbatoptions_inner() (
+    sed -En "/set ${1}=/,/[^^]$/p" "$2" |
+        sed -E "/^:/d;s/(set ${1}=| \\^|\")//g;s/ +/\n/g;s/ /\\n/g" |
+        sed -E '/^#/d'
+)
+
+
+do_readbatoptions_ffmpeg() (
+    do_readbatoptions_inner "$@" |
+        sed -E '/^[^-]/{s/^/--enable-/g}'
+)
+
+do_readbatoptions_mpv() (
+    do_readbatoptions_inner "$@" |
+        sed -E '/^[^-]/{s/^(.*)$/-D\1=enabled/g}'
+)
 
 do_getFFmpegConfig() {
     local license="${1:-nonfree}"
 
     FFMPEG_DEFAULT_OPTS=()
     if [[ -f "/trunk/media-autobuild_suite.bat" && $ffmpegChoice =~ (n|z|f) ]]; then
-        IFS=$'\r\n' read -d '' -r -a bat < /trunk/media-autobuild_suite.bat
-        mapfile -t FFMPEG_DEFAULT_OPTS < <(do_readbatoptions "ffmpeg_options_(builtin|basic)")
-        local option
-        [[ $ffmpegChoice != n ]] && while read -r option; do
-            FFMPEG_DEFAULT_OPTS+=("$option")
-        done < <(do_readbatoptions "ffmpeg_options_zeranoe")
-        [[ $ffmpegChoice == f ]] && while read -r option; do
-            FFMPEG_DEFAULT_OPTS+=("$option")
-        done < <(do_readbatoptions "ffmpeg_options_full(|_shared)")
+        mapfile -t FFMPEG_DEFAULT_OPTS < <(do_readbatoptions_ffmpeg "ffmpeg_options_(builtin|basic)" /trunk/media-autobuild_suite.bat)
+        [[ $ffmpegChoice != n ]] && mapfile -t -O "${#FFMPEG_DEFAULT_OPTS[@]}" FFMPEG_DEFAULT_OPTS < <(do_readbatoptions_ffmpeg "ffmpeg_options_zeranoe" /trunk/media-autobuild_suite.bat)
+        [[ $ffmpegChoice == f ]] && mapfile -t -O "${#FFMPEG_DEFAULT_OPTS[@]}" FFMPEG_DEFAULT_OPTS < <(do_readbatoptions_ffmpeg "ffmpeg_options_full(|_shared)" /trunk/media-autobuild_suite.bat)
+        [[ $ffmpegChoice == f && $openh264 == source ]] && FFMPEG_DEFAULT_OPTS+=(--enable-libopenh264)
         echo "Imported default FFmpeg options from .bat"
     else
-        local custom_opts_file="$LOCALBUILDDIR/ffmpeg_options.txt"
         if [[ -f "$LOCALBUILDDIR/ffmpeg_options_$bits.txt" ]]; then
-            custom_opts_file="$LOCALBUILDDIR/ffmpeg_options_$bits.txt"
+            IFS=$'\n' read -d '' -r -a FFMPEG_DEFAULT_OPTS < <(do_readoptionsfile "$LOCALBUILDDIR/ffmpeg_options_$bits.txt")
+        else
+            IFS=$'\n' read -d '' -r -a FFMPEG_DEFAULT_OPTS < <(do_readoptionsfile "$LOCALBUILDDIR/ffmpeg_options.txt")
         fi
-        IFS=$'\n' read -d '' -r -a FFMPEG_DEFAULT_OPTS < <(do_readoptionsfile "$custom_opts_file")
         unset FFMPEG_DEFAULT_OPTS_SHARED
         if [[ -f "$LOCALBUILDDIR/ffmpeg_options_shared.txt" ]]; then
             IFS=$'\n' read -d '' -r -a FFMPEG_DEFAULT_OPTS_SHARED < <(
@@ -878,47 +837,36 @@ do_getFFmpegConfig() {
     # we set these accordingly for static or shared
     do_removeOption "--(en|dis)able-(shared|static)"
 
-    # OK to use GnuTLS for rtmpdump if not nonfree since GnuTLS was built for rtmpdump anyway
-    # If nonfree will use SChannel if neither openssl/libtls or gnutls are in the options
-    if ! enabled_any libtls openssl gnutls &&
-        { enabled librtmp || [[ $rtmpdump == y ]]; }; then
-        if [[ $license == nonfree ]] ||
-            [[ $license == lgpl* && $rtmpdump == n ]]; then
-            do_addOption --enable-openssl
-        else
-            do_addOption --enable-gnutls
-        fi
-        do_removeOption "--enable-(gmp|gcrypt|mbedtls)"
+    if opt_exists FFMPEG_OPTS '^--enable-vulkan-static$'; then
+        do_simple_print -p "${orange}Warning: --enable-vulkan-static is unsupported with Vulkan-Shim-Loader; removing it and keeping FFmpeg's runtime Vulkan loading.${reset}"
+        do_removeOption --enable-vulkan-static
     fi
 
-    local _all_tls="--enable-(mbedtls|gnutls|openssl|libtls|schannel)"
-    if enabled_any libtls openssl && [[ $license != gpl* ]]; then
-        # prefer openssl/libtls if both are in options and not gpl
-
-        # prefer openssl over libtls if both enabled
-        local _prefer=libtls
-        if enabled openssl; then
-            _prefer=openssl
-        fi
-
-        do_removeOption "${_all_tls}"
-        do_addOption "--enable-${_prefer}"
-    elif enabled mbedtls; then
-        # prefer mbedtls if any other tls libs are enabled and gpl
-        do_removeOption "${_all_tls}"
-        do_addOption --enable-mbedtls
+    # Prefer the first requested TLS backend allowed by the license.
+    local tls=""
+    if enabled openssl && [[ $license != gpl ]]; then
+        tls=openssl # OpenSSL 3 requires version3 for GPL builds.
+    elif enabled libtls && [[ $license != gpl* ]]; then
+        tls=libtls
+    elif enabled mbedtls && [[ $license == lgplv3 || $license == gplv3 || $license == nonfree ]]; then
+        tls=mbedtls
     elif enabled gnutls; then
-        do_removeOption "${_all_tls}"
-        do_addOption --enable-gnutls
+        tls=gnutls
     elif ! disabled schannel; then
-        # fallback to schannel if no other tls libs are enabled
-        do_addOption --enable-schannel
+        tls=schannel
     fi
 
-    enabled_any lib{vo-aacenc,aacplus,utvideo,dcadec,faac,ebur128,ndi_newtek,ndi-newtek,ssh,wavpack} netcdf &&
-        do_removeOption "--enable-(lib(vo-aacenc|aacplus|utvideo|dcadec|faac|ebur128|ndi_newtek|ndi-newtek|ssh|wavpack)|netcdf)" &&
-        sed -ri 's;--enable-(lib(vo-aacenc|aacplus|utvideo|dcadec|faac|ebur128|ndi_newtek|ndi-newtek|ssh|wavpack)|netcdf);;g' \
-            "$LOCALBUILDDIR/ffmpeg_options.txt"
+    do_removeOption "--enable-(mbedtls|gnutls|openssl|libtls|schannel)"
+    if [[ -n $tls ]]; then
+        do_addOption "--enable-$tls"
+    fi
+
+    if [[ $ffmpegKeepLegacyOpts == n ]]; then
+        enabled_any lib{vo-aacenc,aacplus,utvideo,dcadec,faac,ebur128,glslang,ndi_newtek,ndi-newtek,npp,shaderc,wavpack} netcdf opengl &&
+            do_removeOption "--enable-(lib(vo-aacenc|aacplus|utvideo|dcadec|faac|ebur128|glslang|ndi_newtek|ndi-newtek|npp|shaderc|wavpack)|netcdf|opengl)" &&
+            sed -ri 's;--enable-(lib(vo-aacenc|aacplus|utvideo|dcadec|faac|ebur128|glslang|ndi_newtek|ndi-newtek|npp|shaderc|wavpack)|netcdf|opengl);;g' \
+                "$LOCALBUILDDIR/ffmpeg_options.txt"
+    fi
 }
 
 do_changeFFmpegConfig() {
@@ -931,9 +879,6 @@ do_changeFFmpegConfig() {
         do_addOption --disable-w32threads
     fi
 
-    # add options for static kvazaar
-    enabled libkvazaar && do_addOption --extra-cflags=-DKVZ_STATIC_LIB
-
     # get libs restricted by license
     local config_script=configure
     [[ $(get_first_subdir) != "ffmpeg-git" ]] && config_script="$LOCALBUILDDIR/ffmpeg-git/configure"
@@ -943,73 +888,32 @@ do_changeFFmpegConfig() {
     eval "$(sed -n '/EXTERNAL_LIBRARY_NONFREE_LIST=/,/^"/p' "$config_script" | tr -s '\n' ' ')"
     eval "$(sed -n '/EXTERNAL_LIBRARY_VERSION3_LIST=/,/^"/p' "$config_script" | tr -s '\n' ' ')"
 
-    # handle gpl libs
-    local gpl
-    read -ra gpl <<< "${EXTERNAL_LIBRARY_GPL_LIST//_/-} gpl"
-    if [[ $license == gpl* || $license == nonfree ]] &&
-        { enabled_any "${gpl[@]}" || ! disabled postproc; }; then
-        do_addOption --enable-gpl
-    else
-        do_removeOptions "${gpl[*]/#/--enable-} --enable-postproc --enable-gpl"
-    fi
-
     # handle (l)gplv3 libs
     local version3
     read -ra version3 <<< "${EXTERNAL_LIBRARY_VERSION3_LIST//_/-}"
-    if [[ $license =~ (l|)gplv3 || $license == nonfree ]] && enabled_any "${version3[@]}"; then
+    if [[ $license == gplv3 || $license == lgplv3 || $license == nonfree ]] && enabled_any "${version3[@]}"; then
         do_addOption --enable-version3
     else
-        do_removeOptions "${version3[*]/#/--enable-} --enable-version3"
+        do_removeOptions "${version3[@]/#/--enable-}" --enable-version3
     fi
 
     local nonfreehwaccel
-    read -ra nonfreehwaccel <<< "(${HWACCEL_LIBRARY_NONFREE_LIST//_/-}"
+    read -ra nonfreehwaccel <<< "${HWACCEL_LIBRARY_NONFREE_LIST//_/-}"
     if [[ $license == "nonfree" ]] && enabled_any "${nonfreehwaccel[@]}"; then
         do_addOption --enable-nonfree
     else
-        do_removeOptions "${nonfreehwaccel[*]/#/--enable-} --enable-nonfree"
+        do_removeOptions "${nonfreehwaccel[@]/#/--enable-}" --enable-nonfree
     fi
 
     # cuda-only workarounds
     if verify_cuda_deps; then
-        if enabled libnpp; then
-            echo -e "${orange}FFmpeg and related apps will depend on CUDA SDK to run!${reset}"
-            local fixed_CUDA_PATH
-            fixed_CUDA_PATH="$(cygpath -sm "$CUDA_PATH")"
-            if [[ $fixed_CUDA_PATH != "${fixed_CUDA_PATH// /}" ]]; then
-                # Assumes CUDA_PATH backwards is version/CUDA/NVIDIA GPU Computing Toolkit/rest of the path
-                # Strips the onion to the rest of the path
-                {
-                    cat << EOF
-@echo off
-fltmc > NUL 2>&1 || echo Elevation required, right click the script and click 'Run as administrator'. & echo/ & pause & exit /b 1
-cd /d "$(dirname "$(dirname "$(dirname "$(cygpath -sw "$CUDA_PATH")")")")"
-EOF
-                    # Generate up to 4 shortnames
-                    for _n in 1 2 3 4; do
-                        printf 'fsutil file setshortname "NVIDIA GPU Computing Toolkit" NVIDIA~%d || ' "$_n"
-                    done
-                    echo 'echo Failed to set a shortname for your CUDA_PATH'
-                } > "$LOCALBUILDDIR/cuda.bat"
-                do_simple_print "${orange}Spaces detected in the CUDA path"'!'"$reset"
-                do_simple_print "Path returned by windows: ${bold}$fixed_CUDA_PATH${reset}"
-                do_simple_print "A script to create the missing short paths for your CUDA_PATH"
-                do_simple_print "was created at $(cygpath -m "$LOCALBUILDDIR/cuda.bat")"
-                do_simple_print "Please run that script as an administrator and rerun the suite"
-                do_simple_print "${red}This will break FFmpeg compilation, so aborting early"'!'"${reset}"
-                logging=n compilation_fail "do_changeFFmpegConfig"
-            fi
-            do_addOption "--extra-cflags=-I$fixed_CUDA_PATH/include"
-            do_addOption "--extra-ldflags=-L$fixed_CUDA_PATH/lib/x64"
-        fi
         if enabled cuda-nvcc; then
             local fixed_CUDA_PATH_UNIX
             fixed_CUDA_PATH_UNIX="$(cygpath -u "$CUDA_PATH")"
             nvcc.exe --help &> /dev/null || export PATH="$PATH:$fixed_CUDA_PATH_UNIX/bin"
-            echo -e "${orange}FFmpeg and related apps will depend on Nvidia drivers!${reset}"
         fi
     else
-        do_removeOption "--enable-(libnpp|cuda-nvcc)"
+        do_removeOption "--enable-cuda-nvcc"
     fi
 
     # handle gpl-incompatible libs
@@ -1019,7 +923,7 @@ EOF
         if [[ $license == "nonfree" ]] && enabled gpl; then
             do_addOption --enable-nonfree
         elif [[ $license == gpl* ]]; then
-            do_removeOptions "${nonfreegpl[*]/#/--enable-}"
+            do_removeOptions "${nonfreegpl[@]/#/--enable-}"
         fi
         # no lgpl here because they are accepted with it
     fi
@@ -1029,8 +933,8 @@ EOF
         do_addOption --disable-stripping
     fi
 
-    # both openssl and mbedtls don't need gcrypt/gmp for rtmpe
-    enabled_any openssl mbedtls && do_removeOption "--enable-(gcrypt|gmp)"
+    # librtmp replaces native RTMP; OpenSSL/mbedTLS provide native RTMPE crypto.
+    enabled_any librtmp openssl mbedtls && do_removeOption "--enable-(gcrypt|gmp)"
 
     # remove libs that don't work with shared
     if [[ $ffmpeg =~ "shared" || $ffmpeg =~ "both" ]]; then
@@ -1040,7 +944,8 @@ EOF
         done
     fi
     if [[ $ffmpeg == "bothstatic" ]]; then
-        do_removeOption "--enable-(opencl|opengl|cuda-nvcc|libnpp|libopenh264)"
+        do_removeOption "--enable-opencl"
+        [[ $openh264 = source ]] || do_removeOption "--enable-libopenh264"
     fi
 }
 
@@ -1063,130 +968,132 @@ disabled() {
     test "${FFMPEG_OPTS[*]}" != "${FFMPEG_OPTS[*]#--disable-$1}"
 }
 
-enabled_any() {
-    local opt
+enabled_any() (
     for opt; do
         enabled "$opt" && return 0
     done
     return 1
-}
+)
 
-disabled_any() {
-    local opt
+disabled_any() (
     for opt; do
         disabled "$opt" && return 0
     done
     return 1
-}
+)
 
-enabled_all() {
-    local opt
+enabled_all() (
     for opt; do
         enabled "$opt" || return 1
     done
     return 0
-}
+)
 
-disabled_all() {
-    local opt
+disabled_all() (
     for opt; do
         disabled "$opt" || return 1
     done
     return 0
-}
+)
 
-do_getMpvConfig() {
-    local MPV_TEMP_OPTS=()
-    MPV_OPTS=()
+do_getMpvConfig() (
+    declare -a MPV_TEMP_OPTS
     if [[ -f "/trunk/media-autobuild_suite.bat" && $ffmpegChoice =~ (n|z|f) ]]; then
-        IFS=$'\r\n' read -d '' -r -a bat < /trunk/media-autobuild_suite.bat
-        mapfile -t MPV_TEMP_OPTS < <(do_readbatoptions "mpv_options_(builtin|basic)")
-        local option
-        [[ $ffmpegChoice == f ]] && while read -r option; do
-            [[ -n $option ]] && MPV_TEMP_OPTS+=("$option")
-        done < <(do_readbatoptions "mpv_options_full")
-        echo "Imported default mpv options from .bat"
+        mapfile -t MPV_TEMP_OPTS < <(do_readbatoptions_mpv "mpv_options_(builtin|basic)" /trunk/media-autobuild_suite.bat)
+        [[ $ffmpegChoice == f ]] && mapfile -t -O "${#MPV_TEMP_OPTS[@]}" MPV_TEMP_OPTS  < <(do_readbatoptions_mpv "mpv_options_full" /trunk/media-autobuild_suite.bat)
+        echo "Imported default mpv options from .bat" >&2
     else
         IFS=$'\n' read -d '' -r -a MPV_TEMP_OPTS < <(do_readoptionsfile "$LOCALBUILDDIR/mpv_options.txt")
     fi
-    do_removeOption MPV_TEMP_OPTS \
-        "--(en|dis)able-(vapoursynth-lazy|libguess|static-build|enable-gpl3|egl-angle-lib|encoding|crossc|dvdread|libass)"
+    declare -A MPV_OPTS
     for opt in "${MPV_TEMP_OPTS[@]}"; do
-        [[ -n $opt ]] && MPV_OPTS+=("$opt")
+        if [[ $opt =~ ^(--default-library|-Ddefault_library)= ]]; then
+            echo "Ignored $opt, use mpv= in media-autobuild_suite.ini to pick the libmpv type" >&2
+            continue
+        fi
+        if [[ $opt =~ ^-D ]]; then
+            local opt_name="${opt#-D}"
+            opt_name="${opt_name%%=*}"
+            MPV_OPTS["$opt_name"]="${opt#*=}"
+        elif [[ $opt =~ ^-- ]]; then
+            MPV_OPTS["$opt"]=""
+        fi
     done
-}
+    echo "${MPV_OPTS[@]@K}"
+)
 
-mpv_enabled() {
-    local option
-    [[ $mpv == n ]] && return 1
-    for option in "${MPV_OPTS[@]}"; do
-        [[ $option =~ "--enable-$1"$ ]] && return
-    done
-    return 1
-}
-
-mpv_disabled() {
-    local option
+mpv_disabled() (
+    # if mpv is disabled, we don't need to check for options
     [[ $mpv == n ]] && return 0
-    for option in "${MPV_OPTS[@]}"; do
-        [[ $option =~ "--disable-$1"$ ]] && return
-    done
+    # if the option is not present, we assume it's auto, which probably means enabled
+    [[ ${!MPV_OPTS[*]} =~ $1 ]] || return 1
+    [[ ${MPV_OPTS[$1]} == "disabled" ]] && return 0
+    [[ ${MPV_OPTS[$1]} == "false" ]] && return 0
     return 1
+)
+
+# with mpv, we will imply that something is enabled if it is not explicitly disabled
+# since features can often have enabled or auto.
+mpv_enabled() {
+    ! mpv_disabled "$1"
 }
 
-mpv_enabled_any() {
-    local opt
+mpv_enabled_any() (
     for opt; do
         mpv_enabled "$opt" && return 0
     done
     return 1
-}
+)
 
-mpv_disabled_any() {
-    local opt
+mpv_disabled_any() (
     for opt; do
         mpv_disabled "$opt" && return 0
     done
     return 1
-}
+)
 
-mpv_enabled_all() {
-    local opt
+mpv_enabled_all() (
     for opt; do
         mpv_enabled "$opt" || return 1
     done
-}
+)
 
-mpv_disabled_all() {
-    local opt
+mpv_disabled_all() (
     for opt; do
         mpv_disabled "$opt" || return 1
     done
-}
+)
 
 mpv_enable() {
-    local opt newopts=()
-    for opt in "${MPV_OPTS[@]}"; do
-        if [[ $opt =~ "--disable-$1"$ ]]; then
-            newopts+=("--enable-$1")
-        else
-            newopts+=("$opt")
-        fi
-    done
-    MPV_OPTS=("${newopts[@]}")
+    case "${MPV_OPTS[$1]}" in
+    disabled) MPV_OPTS[$1]="enabled" ;;
+    false) MPV_OPTS[$1]="true" ;;
+    enabled) ;;
+    true) ;;
+    "") MPV_OPTS[$1]="enabled" ;;
+    esac
 }
 
 mpv_disable() {
-    local opt newopts=()
-    for opt in "${MPV_OPTS[@]}"; do
-        if [[ $opt =~ "--enable-$1"$ ]]; then
-            newopts+=("--disable-$1")
+    case "${MPV_OPTS[$1]}" in
+    disabled) ;;
+    false) ;;
+    enabled) MPV_OPTS[$1]="disabled" ;;
+    true) MPV_OPTS[$1]="false" ;;
+    "") MPV_OPTS[$1]="disabled" ;;
+    esac
+}
+
+mpv_build_args() (
+    for key in "${!MPV_OPTS[@]}"; do
+        val="${MPV_OPTS[$key]}"
+        if [[ -n "$val" ]]; then
+            echo "-D${key}=${val}"
         else
-            newopts+=("$opt")
+            echo "$key"
         fi
     done
-    MPV_OPTS=("${newopts[@]}")
-}
+)
 
 do_addOption() {
     local varname="$1" array opt
@@ -1198,6 +1105,7 @@ do_addOption() {
     for opt; do
         ! opt_exists "$array" "$opt" && declare -ag "$array+=(\"$opt\")"
     done
+    return 0
 }
 
 do_removeOption() {
@@ -1224,10 +1132,15 @@ do_removeOption() {
 }
 
 do_removeOptions() {
-    local option
-    local shared=$2
-    for option in $1; do
-        do_removeOption "$option" "$shared"
+    local varname="$1" arrayname option
+    if [[ ${varname#--} == "$varname" ]]; then
+        arrayname="$varname" && shift 1
+    else
+        arrayname="FFMPEG_OPTS"
+    fi
+
+    for option in "$@"; do
+        do_removeOption "$arrayname" "$option"
     done
 }
 
@@ -1242,7 +1155,7 @@ do_patch() {
     [[ $2 == am ]] && am=true
 
     # hack for URLs without filename
-    patchName=${patchName:-"$(/usr/bin/curl -sI "$patch" | grep -Eo 'filename=.*$' | sed 's/filename=//')"}
+    patchName=${patchName:-"$(/usr/bin/curl -LsI "$patch" | grep -Eo 'filename=.*$' | sed 's/filename=//')"}
     [[ -z $patchName ]] &&
         printf '%b\n' "${red}Failed to apply patch '$patch'" \
             "Patch without filename, ignoring. Specify an explicit filename.${reset}" &&
@@ -1268,10 +1181,18 @@ do_patch() {
         [[ ${patch%/*} != "$PWD" ]] && cp -f "$patch" "$patchName" > /dev/null 2>&1
     fi
 
+    [[ -f "$(get_first_subdir -f)/do_not_patch" ]] &&
+        return
+
+    # Let Bash open the patch so native tools do not need the MSYS filename spelling.
     if [[ -f $patchName ]]; then
         if $am; then
-            git apply -3 --check --ignore-space-change --ignore-whitespace "$patchName" > /dev/null 2>&1 &&
-                git am -q -3 --ignore-whitespace --no-gpg-sign "$patchName" > /dev/null 2>&1 &&
+            if ! git apply -3 --check --ignore-space-change --ignore-whitespace < "$patchName" > /dev/null 2>&1 &&
+                git config --get remote.origin.partialclonefilter > /dev/null 2>&1; then
+                git fetch -q --refetch --no-filter
+            fi
+            git apply -3 --check --ignore-space-change --ignore-whitespace < "$patchName" > /dev/null 2>&1 &&
+                git am -q -3 --ignore-whitespace --no-gpg-sign < "$patchName" > /dev/null 2>&1 &&
                 return 0
             git am -q --abort > /dev/null 2>&1
         else
@@ -1286,14 +1207,6 @@ do_patch() {
             '\tPatch not found anywhere. Continuing without patching.'
     fi
     return 1
-}
-
-do_custom_patches() {
-    local patch
-    for patch in "$@"; do
-        [[ ${patch##*.} == "patch" ]] && do_patch "$patch" am
-        [[ ${patch##*.} == "diff" ]] && do_patch "$patch"
-    done
 }
 
 do_cmake() {
@@ -1335,6 +1248,9 @@ do_cmake() {
         return
     # shellcheck disable=SC2086
     log "cmake" cmake "$root" -G Ninja -DBUILD_SHARED_LIBS=off \
+        -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+        -DPython3_EXECUTABLE="${MINGW_PREFIX}/bin/python.exe" \
+        -DCMAKE_EXPORT_COMPILE_COMMANDS=on \
         -DCMAKE_TOOLCHAIN_FILE="$LOCALDESTDIR/etc/toolchain.cmake" \
         -DCMAKE_INSTALL_PREFIX="$LOCALDESTDIR" -DUNIX=on \
         -DCMAKE_BUILD_TYPE=Release $bindir "$@" "${cmake_extras[@]}"
@@ -1384,8 +1300,8 @@ do_meson() {
     [[ -f "$(get_first_subdir -f)/do_not_reconfigure" ]] &&
         return
     # shellcheck disable=SC2086
-    PKG_CONFIG="pkgconf --keep-system-libs --keep-system-cflags" CC=${CC/ccache /}.bat CXX=${CXX/ccache /}.bat \
-        log "meson" meson setup "$root" --default-library=static --buildtype=release \
+    PKG_CONFIG="pkgconf --static --keep-system-libs --keep-system-cflags" CC=${CC/ccache /}.bat CXX=${CXX/ccache /}.bat \
+        log "meson" meson setup "$root" --default-library=static --default-both-libraries=static --buildtype=release \
         --prefix="$LOCALDESTDIR" --backend=ninja $bindir "$@" "${meson_extras[@]}"
     extra_script post meson
     unset meson_extras
@@ -1398,57 +1314,59 @@ do_mesoninstall() {
 }
 
 do_rust() {
-    log "rust.update" "$RUSTUP_HOME/bin/cargo.exe" update
+    log "rust.update" cargo update
     # use this array to pass additional parameters to cargo
     local rust_extras=()
+    [[ $CC =~ clang ]] && local target_suffix="llvm"
     extra_script pre rust
     [[ -f "$(get_first_subdir -f)/do_not_reconfigure" ]] &&
         return
     PKG_CONFIG_ALL_STATIC=true \
-        CC="ccache clang" \
-        log "rust.build" "$RUSTUP_HOME/bin/cargo.exe" build \
-        --target="$CARCH"-pc-windows-gnu \
+        log "rust.build" cargo build \
+        --target="$CARCH"-pc-windows-gnu$target_suffix \
         --jobs="$cpuCount" "${@:---release}" "${rust_extras[@]}"
     extra_script post rust
     unset rust_extras
 }
 
 do_rustinstall() {
-    log "rust.update" "$RUSTUP_HOME/bin/cargo.exe" update
+    log "rust.update" cargo update
     # use this array to pass additional parameters to cargo
     local rust_extras=()
+    [[ $CC =~ clang ]] && local target_suffix="llvm"
     extra_script pre rust
     [[ -f "$(get_first_subdir -f)/do_not_reconfigure" ]] &&
         return
     PKG_CONFIG_ALL_STATIC=true \
-        CC="ccache clang" \
         PKG_CONFIG="$LOCALDESTDIR/bin/ab-pkg-config" \
-        log "rust.install" "$RUSTUP_HOME/bin/cargo.exe" install \
-        --target="$CARCH"-pc-windows-gnu \
+        log "rust.install" cargo install \
+        --target="$CARCH"-pc-windows-gnu$target_suffix \
         --jobs="$cpuCount" "${@:---path=.}" "${rust_extras[@]}"
     extra_script post rust
     unset rust_extras
 }
 
 do_rustcinstall() {
-    log "rust.update" "$RUSTUP_HOME/bin/cargo.exe" update
+    log "rust.update" cargo update
     # use this array to pass additional parameters to cargo
     local rust_extras=()
+    [[ $CC =~ clang ]] && local target_suffix="llvm"
     extra_script pre rust
     [[ -f "$(get_first_subdir -f)/do_not_reconfigure" ]] &&
         return
+    # We use capi install instead of cinstall because it requires elevated perms for cargo-cinstall.exe with clang64.
+    # Something about the cinstall work triggers UAC.
     PKG_CONFIG_ALL_STATIC=true \
-        CC="ccache clang" \
         PKG_CONFIG="$LOCALDESTDIR/bin/ab-pkg-config" \
-        log "rust.cinstall" "$RUSTUP_HOME/bin/cargo.exe" cinstall \
-        --target="$CARCH"-pc-windows-gnu \
+        log "rust.cinstall" cargo capi install \
+        --target="$CARCH"-pc-windows-gnu$target_suffix \
         --jobs="$cpuCount" --prefix="$LOCALDESTDIR" "$@" "${rust_extras[@]}"
     extra_script post rust
     unset rust_extras
 }
 
 compilation_fail() {
-    [[ -z $build32$build64 ]] && return 1
+    [[ $suiteMode != yes ]] && return 1
     local reason="$1"
     local operation="${reason,,}"
     if [[ $logging == y ]]; then
@@ -1476,7 +1394,7 @@ strip_ansi() {
         local name="${txtfile%.*}" ext="${txtfile##*.}"
         [[ $txtfile != "$name" ]] &&
             newfile="$name.stripped.$ext" || newfile="$txtfile-stripped"
-        sed -r "s/\x1b[[(][0-9;?]*[a-zA-Z]|\x1b\][0-9];//g" "$txtfile" > "$newfile"
+        sed -E "s/\x1b[[(][0-9;?]*[a-zA-Z]|\x1b\][0-9];//g" "$txtfile" > "$newfile"
     done
 }
 
@@ -1488,14 +1406,14 @@ zip_logs() {
     (
         cd "$LOCALBUILDDIR" > /dev/null || do_exit_prompt "Did you delete /build?"
         {
-            echo /trunk/media-autobuild_suite.bat
+            echo ../media-autobuild_suite.bat
             [[ $failed != . ]] && find "$failed" -name "*.log"
             find . -maxdepth 1 -name "*.stripped.log" -o -name "*_options.txt" -o -name "media-suite_*.sh" \
                 -o -name "last_run" -o -name "media-autobuild_suite.ini" -o -name "diagnostics.txt" -o -name "patchedFolders"
         } | sort -uo failedFiles
-        7za -mx=9 a logs.zip -- @failedFiles > /dev/null && rm failedFiles
+        7z -mx=9 a logs.zip @failedFiles > /dev/null && rm failedFiles
     )
-    # [[ ! -f $LOCALBUILDDIR/no_logs && -n $build32$build64 && $autouploadlogs = y ]] &&
+    # [[ ! -f $LOCALBUILDDIR/no_logs && $suiteMode = yes && $autouploadlogs = y ]] &&
     #     url="$(cd "$LOCALBUILDDIR" && /usr/bin/curl -sF'file=@logs.zip' https://0x0.st)"
     echo
     if [[ $url ]]; then
@@ -1509,11 +1427,13 @@ zip_logs() {
 }
 
 log() {
-    local errorOut=true quiet=false ret OPTION OPTIND
-    while getopts ':qe' OPTION; do
+    local errorOut=true quiet=false noRunning=false dontPrint=true ret OPTION OPTIND
+    while getopts ':qenp' OPTION; do
         case "$OPTION" in
         e) errorOut=false ;;
         q) quiet=true ;;
+        n) noRunning=true ;;
+        p) dontPrint=false ;;
         *) break ;;
         esac
     done
@@ -1522,13 +1442,18 @@ log() {
     [[ $1 == quiet ]] && quiet=true && shift # Temp compat with old style just in case
     local name="${1// /.}" _cmd="$2" extra
     shift 2
-    $quiet || do_print_progress Running "$name"
+    $quiet || $noRunning || do_print_progress Running "$name"
     [[ $_cmd =~ ^(make|ninja)$ ]] && extra="-j$cpuCount"
 
     if [[ $logging == "y" ]]; then
         printf 'CPPFLAGS: %s\nCFLAGS: %s\nCXXFLAGS: %s\nLDFLAGS: %s\n%s %s\n' "$CPPFLAGS" "$CFLAGS" "$CXXFLAGS" "$LDFLAGS" "$_cmd${extra:+ $extra}" "$*" > "ab-suite.$name.log"
-        $_cmd $extra "$@" >> "ab-suite.$name.log" 2>&1 ||
-            { [[ $extra ]] && $_cmd -j1 "$@" >> "ab-suite.$name.log" 2>&1; }
+        if $dontPrint; then
+            $_cmd $extra "$@" >> "ab-suite.$name.log" 2>&1 ||
+                { [[ $extra ]] && $_cmd -j1 "$@" >> "ab-suite.$name.log" 2>&1; }
+        else
+            { $_cmd $extra "$@" 2>&1 || { [[ $extra ]] && $_cmd -j1 "$@" 2>&1; } } \
+                | tee -a "ab-suite.$name.log"
+        fi
     else
         $_cmd $extra "$@" || { [[ $extra ]] && $_cmd -j1 "$@"; }
     fi
@@ -1646,143 +1571,158 @@ do_makeinstall() {
     extra_script post install
 }
 
-do_hide_pacman_sharedlibs() {
-    local packages="$1"
-    local revert="$2"
-    local files
-    files="$(pacman -Qql "$packages" 2> /dev/null | /usr/bin/grep .dll.a)"
-
-    for file in $files; do
-        if [[ -f "${file%*.dll.a}.a" ]]; then
-            if [[ -z $revert ]]; then
-                mv -f "${file}" "${file}.dyn"
-            elif [[ -n $revert && -f "${file}.dyn" && ! -f ${file} ]]; then
-                mv -f "${file}.dyn" "${file}"
-            elif [[ -n $revert && -f "${file}.dyn" ]]; then
-                rm -f "${file}.dyn"
-            fi
+do_unhide_pacman_sharedlibs() {
+    local file
+    for file in $(pacman -Qql "$@" 2> /dev/null | grep '\.dll\.a$'); do
+        [[ -f ${file%.dll.a}.a && -f $file.dyn ]] || continue
+        if [[ -f $file ]]; then
+            rm -f "$file.dyn"
+        else
+            mv -f "$file.dyn" "$file"
         fi
     done
 }
 
 do_hide_all_sharedlibs() {
     local dryrun="${dry:-n}"
-    local files
-    files="$(find /mingw{32,64}/lib /mingw{32/i686,64/x86_64}-w64-mingw32/lib -name "*.dll.a" 2> /dev/null)"
-    local tomove=()
-    for file in $files; do
-        [[ -f ${file%*.dll.a}.a ]] && tomove+=("$file")
-    done
-    if [[ -n ${tomove[*]} ]]; then
-        if [[ $dryrun == "n" ]]; then
-            printf '%s\0' "${tomove[@]}" | xargs -0ri mv -f '{}' '{}.dyn'
-        else
-            printf '%s\n' "${tomove[@]}"
-        fi
+    local file tomove=()
+    while IFS= read -r -d '' file; do
+        [[ -f ${file%.dll.a}.a ]] && tomove+=("$file")
+    done < <(find /{clang64,ucrt64}/lib /{clang64/x86_64,ucrt64/x86_64}-w64-mingw32/lib \
+        -name "*.dll.a" -print0 2> /dev/null)
+    ((${#tomove[@]})) || return 0
+    if [[ $dryrun == "n" ]]; then
+        printf '%s\0' "${tomove[@]}" | xargs -0 rename -l .dll.a .dll.a.dyn
+    else
+        printf '%s\n' "${tomove[@]}"
     fi
 }
 
 do_unhide_all_sharedlibs() {
     local dryrun="${dry:-n}"
-    local files
-    files="$(find /mingw{32,64}/lib /mingw{32/i686,64/x86_64}-w64-mingw32/lib -name "*.dll.a.dyn" 2> /dev/null)"
-    local tomove=()
-    local todelete=()
-    for file in $files; do
-        if [[ -f ${file%*.dyn} ]]; then
+    local file tomove=() todelete=()
+    while IFS= read -r -d '' file; do
+        if [[ -f ${file%.dyn} ]]; then
             todelete+=("$file")
         else
-            tomove+=("${file%*.dyn}")
+            tomove+=("$file")
         fi
-    done
+    done < <(find /{ucrt64,clang64}/lib /{ucrt64/x86_64,clang64/x86_64}-w64-mingw32/lib \
+        -name "*.dll.a.dyn" -print0 2> /dev/null)
     if [[ $dryrun == "n" ]]; then
-        printf '%s\n' "${todelete[@]}" | xargs -ri rm -f '{}'
-        printf '%s\n' "${tomove[@]}" | xargs -ri mv -f '{}.dyn' '{}'
+        ((${#todelete[@]})) && printf '%s\0' "${todelete[@]}" | xargs -0 rm -f
+        ((${#tomove[@]})) && printf '%s\0' "${tomove[@]}" | xargs -0 rename -l .dll.a.dyn .dll.a
     else
-        printf 'rm %s\n' "${todelete[@]}"
-        printf '%s\n' "${tomove[@]}"
+        ((${#todelete[@]})) && printf 'rm %s\n' "${todelete[@]}"
+        ((${#tomove[@]})) && printf '%s\n' "${tomove[@]%.dyn}"
     fi
-}
-
-do_pacman_install() {
-    local pkg msyspackage=false pkgs
-    while true; do
-        case "$1" in
-        -m) msyspackage=true && shift ;;
-        *) break ;;
-        esac
-    done
-    for pkg; do
-        if ! $msyspackage && [[ $pkg != "${MINGW_PACKAGE_PREFIX}-"* ]]; then
-            pkgs="${pkgs:+$pkgs }${MINGW_PACKAGE_PREFIX}-${pkg}"
-        else
-            pkgs="${pkgs:+$pkgs }${pkg}"
-        fi
-    done
-
-    for pkg in $pkgs; do
-        pacman -Qqe "$pkg" > /dev/null 2>&1 && continue
-        do_simple_print -n "Installing ${pkg#$MINGW_PACKAGE_PREFIX-}... "
-        if pacman -S --overwrite "/usr/*" --overwrite "/mingw64/*" --overwrite "/mingw32/*" --noconfirm --ask=20 --needed "$pkg" > /dev/null 2>&1; then
-            pacman -D --asexplicit "$pkg" > /dev/null
-            if $msyspackage; then
-                /usr/bin/grep -q "^${pkg}$" /etc/pac-msys-extra.pk > /dev/null 2>&1 ||
-                    echo "${pkg}" >> /etc/pac-msys-extra.pk
-            else
-                /usr/bin/grep -q "^${pkg#$MINGW_PACKAGE_PREFIX-}$" /etc/pac-mingw-extra.pk > /dev/null 2>&1 ||
-                    echo "${pkg#$MINGW_PACKAGE_PREFIX-}" >> /etc/pac-mingw-extra.pk
-            fi
-            echo "done"
-        else
-            echo "failed"
-        fi
-    done
-    sort -uo /etc/pac-mingw-extra.pk{,} > /dev/null 2>&1
-    sort -uo /etc/pac-msys-extra.pk{,} > /dev/null 2>&1
-    do_hide_all_sharedlibs
-}
-
-do_pacman_remove() {
-    local pkg msyspackage=false pkgs
-    while true; do
-        case "$1" in
-        -m) msyspackage=true && shift ;;
-        *) break ;;
-        esac
-    done
-    for pkg; do
-        if ! $msyspackage && [[ $pkg != "${MINGW_PACKAGE_PREFIX}-"* ]]; then
-            pkgs="${pkgs:+$pkgs }${MINGW_PACKAGE_PREFIX}-${pkg}"
-        else
-            pkgs="${pkgs:+$pkgs }${pkg}"
-        fi
-    done
-
-    for pkg in $pkgs; do
-        if $msyspackage; then
-            [[ -f /etc/pac-msys-extra.pk ]] &&
-                sed -i "/^${pkg}$/d" /etc/pac-msys-extra.pk > /dev/null 2>&1
-        else
-            [[ -f /etc/pac-mingw-extra.pk ]] &&
-                sed -i "/^${pkg#$MINGW_PACKAGE_PREFIX-}$/d" /etc/pac-mingw-extra.pk > /dev/null 2>&1
-        fi
-        pacman -Qqe "$pkg" > /dev/null 2>&1 || continue
-        do_simple_print -n "Uninstalling ${pkg#$MINGW_PACKAGE_PREFIX-}... "
-        do_hide_pacman_sharedlibs "$pkg" revert
-        if pacman -Rs --noconfirm --ask=20 "$pkg" > /dev/null 2>&1; then
-            echo "done"
-        else
-            pacman -D --asdeps "$pkg" > /dev/null 2>&1
-            echo "failed"
-        fi
-    done
-    sort -uo /etc/pac-mingw-extra.pk{,} > /dev/null 2>&1
-    sort -uo /etc/pac-msys-extra.pk{,} > /dev/null 2>&1
-    do_hide_all_sharedlibs
     return 0
 }
 
+# exact name only, reads the local db directly since each pacman start takes ~0.5s
+pacman_db_has_pkg() {
+    local entry db=/var/lib/pacman/local
+    for entry in "$db/$1"-*; do
+        [[ ${entry#"$db/$1"-} =~ ^[^-]+-[^-]+$ && -f $entry/desc ]] && return 0
+    done
+    return 1
+}
+
+do_pacman_resolve_pkgs() (
+    : "${prefix=$MINGW_PACKAGE_PREFIX-}"
+    set -o pipefail
+    pacman -Sddp --noconfirm --print-format '%n' "${@/#/$prefix}" | sed "s/^$prefix//"
+)
+
+do_pacman_install() (
+    prefix=$MINGW_PACKAGE_PREFIX-
+    file=/etc/pac-mingw-extra.pk
+    while true; do
+        case "$1" in
+        -m)
+            prefix=
+            file=/etc/pac-msys-extra.pk
+            shift
+            ;;
+        *) break ;;
+        esac
+    done
+
+    missing=()
+    for pkg; do
+        pacman_db_has_pkg "$prefix$pkg" || missing+=("$prefix$pkg")
+    done
+    ((${#missing[@]})) || return 0
+    out=$(pacman -T "${missing[@]}" 2> /dev/null)
+    case $? in
+    0) return 0 ;;
+    127) mapfile -t missing <<< "$out" ;;
+    esac
+
+    resolved=$(do_pacman_resolve_pkgs "${missing[@]#"$prefix"}") || return 1
+    mapfile -t pkgs < <(sort -u <<< "$resolved")
+
+    do_simple_print -n "Installing ${pkgs[*]}... "
+    if ! pacman -S --noconfirm --ask=20 --needed \
+        --overwrite "/usr/*" \
+        --overwrite "/ucrt64/*" \
+        --overwrite "/clang64/*" \
+        "${pkgs[@]/#/$prefix}" > /dev/null 2>&1; then
+        echo "failed"
+        return 1
+    fi
+    # -S --asexplicit would mark the pulled in dependencies explicit too
+    pacman -D --asexplicit "${pkgs[@]/#/$prefix}" > /dev/null 2>&1
+    printf '%s\n' "${pkgs[@]}" >> "$file"
+    sort -uo "$file"{,} > /dev/null 2>&1
+    do_hide_all_sharedlibs
+    echo "done"
+)
+
+do_pacman_remove() (
+    prefix=$MINGW_PACKAGE_PREFIX-
+    file=/etc/pac-mingw-extra.pk
+    while true; do
+        case "$1" in
+        -m)
+            prefix=
+            file=/etc/pac-msys-extra.pk
+            shift
+            ;;
+        *) break ;;
+        esac
+    done
+
+    pkgs=()
+    for pkg; do
+        pacman_db_has_pkg "$prefix$pkg" && pkgs+=("$prefix$pkg")
+    done
+    ((${#pkgs[@]})) || return 0
+    sed -i "$(printf '/^%s$/d;' "${pkgs[@]#"$prefix"}")" "$file" > /dev/null 2>&1
+
+    do_simple_print -n "Uninstalling ${pkgs[*]#"$prefix"}... "
+    mapfile -t removing < <(pacman -Rsu -p --print-format '%n' "${pkgs[@]}" 2> /dev/null | grep -v ' ')
+    if ((${#removing[@]})); then
+        do_unhide_pacman_sharedlibs "${removing[@]}"
+        pacman -Rnsu --noconfirm --ask=20 "${pkgs[@]}" > /dev/null 2>&1 || do_hide_all_sharedlibs
+    fi
+    kept=()
+    for pkg in "${pkgs[@]}"; do
+        pacman_db_has_pkg "$pkg" && kept+=("$pkg")
+    done
+    if ((${#kept[@]})); then
+        pacman -D --asdeps "${kept[@]}" > /dev/null 2>&1
+        echo "failed, still needed: ${kept[*]#"$prefix"}"
+        return 1
+    fi
+    echo "done"
+)
+
 do_prompt() {
+    if [[ -n ${CI:-} ]]; then
+        ret=
+        return 0
+    fi
     # from http://superuser.com/a/608509
     while read -r -s -e -t 0.1; do :; done
     read -r -p "$1" ret
@@ -1835,8 +1775,8 @@ get_last_version() {
     local filter="$2"
     local version="$3"
     local ret
-    ret="$(/usr/bin/grep -E "$filter" <<< "$filelist" | sort -V | tail -1)"
-    [[ -n $version ]] && ret="$(/usr/bin/grep -oP "$version" <<< "$ret")"
+    ret="$(grep -E "$filter" <<< "$filelist" | sort -V | tail -1)"
+    [[ -n $version ]] && ret="$(grep -oP "$version" <<< "$ret")"
     echo "$ret"
 }
 
@@ -1855,37 +1795,88 @@ create_debug_link() {
     done
 }
 
-get_vs_prefix() {
-    unset vsprefix
-    local winvsprefix
-    local regkey="/HKLM/software/vapoursynth/path"
-    local embedded
-    embedded="$(find "$LOCALDESTDIR"/bin-video -iname vspipe.exe)"
-    if [[ -n $embedded ]]; then
-        # look for .dlls in bin-video
-        vsprefix="${embedded%/*}"
-    elif [[ $bits == 64bit ]] && winvsprefix="$(regtool -q get "$regkey")"; then
-        # check in native HKLM for installed VS (R31+)
-        [[ -n $winvsprefix && -f "$winvsprefix/core64/vspipe.exe" ]] &&
-            vsprefix="$(cygpath -u "$winvsprefix")/core64"
-    elif winvsprefix="$(regtool -qW get "$regkey")"; then
-        # check in 32-bit registry for installed VS
-        [[ -n $winvsprefix && -f "$winvsprefix/core${bits%bit}/vspipe.exe" ]] &&
-            vsprefix="$(cygpath -u "$winvsprefix/core${bits%bit}")"
-    elif [[ -n $(command -v vspipe.exe 2> /dev/null) ]]; then
-        # last resort, check if vspipe is in path
-        vsprefix="$(dirname "$(command -v vspipe.exe)")"
+# do_dlltool lib.a a.def [dlltool options]
+do_dlltool() (
+    local lib="$1" def="$2"
+    shift 2
+    if grep -q llvm < <(dlltool --help); then
+        # llvm's dlltool does not support delay import libraries.
+        # Until I can find a better way than just injecting `-Wl,--delayload=a.dll` into the LDFLAGS,
+        # ignore them for now.
+        exec llvm-dlltool -k -l "$lib" -d "$def" "$@"
     fi
-    if [[ -n $vsprefix && -f "$vsprefix/vapoursynth.dll" && -f "$vsprefix/vsscript.dll" ]]; then
-        local bitness
-        bitness="$(file "$vsprefix/vapoursynth.dll")"
-        { [[ $bits == 64bit && $bitness == *x86-64* ]] ||
-            [[ $bits == 32bit && $bitness == *80386* ]]; } &&
-            return 0
-    else
-        return 1
+    exec dlltool -k -y "$lib" -d "$def" -A "$@"
+)
+
+# fix_impsyms "$MINGW_PREFIX/lib/libarchive.a" libarchive
+fix_impsyms() (
+    client_lib="$1"
+    pkg_name="$2"
+
+    # 1. Extract undefined __imp_ symbols from the client
+    mapfile -t undef_imps < <(nm -jug "$client_lib" | grep "__imp_" | sort -u)
+
+    if [[ -z "${undef_imps[*]}" ]]; then
+        return 0
     fi
-}
+
+    # 2. Resolve provider library paths from pkg-config
+    mapfile -t pkg_libs < <($PKG_CONFIG --libs --keep-system-libs "$pkg_name" 2> /dev/null | tr ' ' '\n' | grep -- '.')
+
+    search_paths=()
+    lib_names=()
+    provider_paths=()
+
+    for flag in "${pkg_libs[@]}"; do
+        case $flag in
+            -L*) search_paths+=("${flag#-L}") ;;
+            -l*) lib_names+=("${flag#-l}") ;;
+            *.a) provider_paths+=("$flag") ;;
+        esac
+    done
+    unset pkg_libs
+
+    # Resolve -l flags to actual .a paths
+    for name in "${lib_names[@]}"; do
+        for path in "${search_paths[@]}"; do
+            if [[ -f "$path/lib${name}.a" ]]; then
+                provider_paths+=("$path/lib${name}.a")
+            fi
+        done
+    done
+    unset search_paths lib_names
+
+    # 3. Iterate through providers and patch them
+    for provider in "${provider_paths[@]}"; do
+        # Get all global defined symbols in the provider
+        mapfile -t provider_defs < <(nm -jUg "$provider" | sort -u)
+
+        thunk_source=""
+        found_provider=false
+
+        for imp_sym in "${undef_imps[@]}"; do
+            base_sym="${imp_sym#__imp_}"
+
+            # Check if this provider defines the base symbol
+            # AND doesn't already have the __imp_ version
+            if [[ " ${provider_defs[*]} " =~ [[:space:]]${base_sym}[[:space:]] ]] && [[ ! " ${provider_defs[*]} " =~ [[:space:]]${imp_sym}[[:space:]] ]]; then
+                thunk_source+="extern void ${base_sym}(); void *${imp_sym} = &${base_sym};"$'\n'
+                found_provider=true
+            fi
+        done
+
+        if ! $found_provider; then
+            continue
+        fi
+
+        # Compile and inject
+        obj="thunk_$(basename "${provider%.a}" | sed 's/^lib//').o"
+        # shellcheck disable=SC2086
+        $CC -x c -c $CFLAGS - -o "$obj" <<<"$thunk_source"
+        $AR rcs "$provider" "$obj"
+        rm -f "$obj"
+    done
+)
 
 get_cl_path() {
     { type cl.exe && cl --help; } > /dev/null 2>&1 && return 0
@@ -1908,12 +1899,13 @@ get_cl_path() {
         return 1
     fi
 
-    local _hostbits=HostX64 _arch=x64
+    local _hostbits=HostX64
     [[ $(uname -m) != x86_64 ]] && _hostbits=HostX86
-    [[ $bits == 32bit ]] && _arch=x86
 
     local basepath
-    if basepath=$(cygpath -u "$("$vswhere" -latest -all -find "VC/Tools/MSVC/*/bin/${_hostbits:-HostX64}/${_arch:-x64}" | sort -uV | tail -1)") &&
+    if basepath=$(cygpath -u "$("$vswhere" -latest -all -products '*' \
+        -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 \
+        -find "VC/Tools/MSVC/*/bin/${_hostbits}/x64" | sort -uV | tail -1)") &&
         "$basepath/cl.exe" /? > /dev/null 2>&1; then
         export PATH="$basepath:$PATH"
         return 0
@@ -1957,7 +1949,7 @@ get_api_version() {
     local line="$2"
     local column="$3"
     [[ ! -f $header ]] && printf '' && return
-    /usr/bin/grep "${line:-VERSION}" "$header" | awk '{ print $c }' c="${column:-3}" | sed 's|"||g'
+    grep "${line:-VERSION}" "$header" | awk '{ print $c }' c="${column:-3}" | sed 's|"||g'
 }
 
 hide_files() {
@@ -2004,7 +1996,7 @@ hide_libressl() {
     local reverse=n
     local _f
     [[ $1 == "-R" ]] && reverse=y && shift
-    for _f in ${_hide_files[*]}; do
+    for _f in "${_hide_files[@]}"; do
         _f="$LOCALDESTDIR/$_f"
         if [[ $reverse == n ]]; then
             [[ -e $_f ]] && mv -f "$_f" "$_f.bak"
@@ -2022,7 +2014,7 @@ clean_suite() {
     do_simple_print -p "${orange}Deleting status files...${reset}"
     cd_safe "$LOCALBUILDDIR" > /dev/null
     find . -maxdepth 2 -name recently_updated -delete
-    find . -maxdepth 2 -regex ".*build_successful\(32\|64\)bit\(_\\w+\)?\$" -delete
+    find . -maxdepth 2 -regex ".*build_successful64bit\(_\\w+\)?\$" -delete
     echo -e "\\n\\t${green}Zipping man files...${reset}"
     do_zipman
 
@@ -2031,6 +2023,7 @@ clean_suite() {
         find . -maxdepth 5 -name "ab-suite.*.log" -delete
         find . -maxdepth 5 -type d -name "build-*bit" -exec rm -rf {} +
         find . -maxdepth 2 -type d -name "build" -exec test -f "{}/CMakeCache.txt" ';' -exec rm -rf {} ';'
+        find . -maxdepth 3 -type f -name "Cargo.toml" -execdir cargo clean -q ";"
 
         if [[ -f _to_remove ]]; then
             echo -e "\\n\\t${orange}Deleting source folders...${reset}"
@@ -2043,7 +2036,7 @@ clean_suite() {
         fi
     fi
 
-    rm -f {firstrun,firstUpdate,secondUpdate,pacman,mingw32,mingw64}.log diagnostics.txt \
+    rm -f {firstrun,firstUpdate,secondUpdate,pacman,mingw64}.log diagnostics.txt \
         logs.zip _to_remove ./*.stripped.log
 
     [[ -f last_run ]] && mv last_run last_successful_run && touch last_successful_run
@@ -2051,9 +2044,9 @@ clean_suite() {
     unix2dos -n newchangelog CHANGELOG.txt 2> /dev/null && rm -f newchangelog
 }
 
-create_diagnostic() {
-    local cmd cmds=("uname -a" "pacman -Qe" "pacman -Qd")
-    local _env envs=(MINGW_{PACKAGE_PREFIX,CHOST,PREFIX} MSYSTEM CPATH
+create_diagnostic() (
+    cmds=("uname -a" "pacman -Qe" "pacman -Qd")
+    envs=(MINGW_{PACKAGE_PREFIX,CHOST,PREFIX} MSYSTEM CPATH
         LIBRARY_PATH {LD,C,CPP,CXX}FLAGS PATH)
     do_print_progress "  Creating diagnostics file"
     git -C /trunk rev-parse --is-inside-work-tree > /dev/null 2>&1 &&
@@ -2061,14 +2054,14 @@ create_diagnostic() {
     {
         echo "Env variables:"
         for _env in "${envs[@]}"; do
-            printf '\t%s=%s\n' "$_env" "${!_env}"
+            declare -p "$_env" 2> /dev/null
         done
-        echo
         for cmd in "${cmds[@]}"; do
-            printf '\t%s\n%s\n\n' "$cmd": "$($cmd)"
+            echo
+            (set -x; $cmd)
         done
-    } > "$LOCALBUILDDIR/diagnostics.txt"
-}
+    } > "$LOCALBUILDDIR/diagnostics.txt" 2>&1
+)
 
 create_winpty_exe() {
     local exename="$1"
@@ -2078,8 +2071,8 @@ create_winpty_exe() {
     # shellcheck disable=SC2016
     printf '%s\n' "#!/usr/bin/env bash" "$@" \
         'if [[ -t 1 ]]; then' \
-        '/usr/bin/winpty "$( dirname ${BASH_SOURCE[0]} )/'"${exename}"'.exe" "$@"' \
-        'else "$( dirname ${BASH_SOURCE[0]} )/'"${exename}"'.exe" "$@"; fi' \
+        '/usr/bin/winpty "$( dirname ${BASH_SOURCE[0]} )/'"${exename}"'.exe" "$( /usr/bin/cygpath -a -u "$@" 2> /dev/null )"' \
+        'else "$( dirname ${BASH_SOURCE[0]} )/'"${exename}"'.exe" "$( /usr/bin/cygpath -a -u "$@" 2> /dev/null )"; fi' \
         > "${installdir}/${exename}"
     [[ -f "${installdir}/${exename}"_exe ]] && mv "${installdir}/${exename}"{_,.}exe
 }
@@ -2182,76 +2175,20 @@ create_cmake_toolchain() {
         printf '%s\n' "${toolchain_file[@]}" > "$LOCALDESTDIR"/etc/toolchain.cmake
 }
 
-get_signature() {
-    # get_signature 96865171 0F3BE490
-    # adds keys to gpg keychain for verifying
-    for keyserver in keys.openpgp.org pool.sks-keyservers.net keyserver.ubuntu.com pgp.mit.edu; do
-        gpg --keyserver "$keyserver" --receive-keys "$@" && break
-    done > /dev/null 2>&1
-}
-
-check_signature() {
-    # check_signature -k 96865171 gnutls-3.6.8.tar.xz.sig gnutls-3.6.8.tar.xz
-    # check_signature -k 1528635D8053A57F77D1E08630A59377A7763BE6 http://libsdl.org/release/SDL2-2.0.10.tar.gz.sig SDL2-2.0.10.tar.gz
-    # run in the same directory as the files. Works with .sig and some .asc
-    # file needs to start with -----BEGIN PGP SIGNATURE-----
-    local key=()
-    while true; do
-        case $1 in
-        -k) key+=("$2") && shift 2 ;; # keys to retrieve using get_signature
-        --)
-            shift
-            break
-            ;;
-        *) break ;;
-        esac
-    done
-    local sigFile=$1
-    shift
-
-    # Get name of sig file
-    local sigFileName=${sigFile##*/}
-    sigFileName=${sigFileName:-"$(/usr/bin/curl -sI "$sigFile" | grep -Eo 'filename=.*$' | sed 's/filename=//')"}
-    [[ -z $sigFileName ]] && echo "Sig file not set" && return 1
-
-    # Download sig file if url/cp file if local file
-    if ! do_wget -c -r -q "$sigFile" "$sigFileName" && [[ -f $sigFile ]]; then
-        sigFile="$(
-            cd_safe "$(dirname "$sigFile")"
-            printf '%s' "$(pwd -P)" '/' "$(basename -- "$sigFile")"
-        )"
-        [[ ${sigFile%/*} != "$PWD" ]] && cp -f "$sigFile" "$sigFileName" > /dev/null 2>&1
-    fi
-
-    # Retrive keys
-    [[ -n ${key[0]} ]] && get_signature "${key[@]}"
-
-    # Verify file is correct
-    # $? 1 Bad sig or file integrity compromised
-    # $? 2 no-pub-key or no file
-    gpg --auto-key-retrieve --keyserver hkps://hkps.pool.sks-keyservers.net --verify "$sigFileName" "$@" > /dev/null 2>&1
-    case $? in
-    1) do_exit_prompt "Failed to verify integrity of ${sigFileName%%.sig}" ;;
-    2) do_exit_prompt "Failed to find gpg key or no file found for ${sigFileName%%.sig}" ;;
-    esac
-}
-
-do_jq() {
-    local jq_file="$jq_file" output_raw_string=true
-    # Detect if in pipe, useful for curling github api
-    if [[ ! -t 0 ]]; then
-        jq_file=/dev/stdin
-    elif [[ -f $1 ]]; then
-        jq_file="$1" && shift
-    fi
-    for a in "$@"; do
-        grep -q -- ^- <<< "$a" && output_raw_string=false
-    done
-    if $output_raw_string; then
-        jq -r "$*" < "$jq_file"
-    else
-        jq "$@" < "$jq_file"
-    fi
+do_fix_pkgconfig_abspaths() {
+    # in case the root was moved, this fixes windows abspaths
+    mkdir -p "$LOCALDESTDIR"/{lib,share}/pkgconfig
+    # pkgconfig keys to find the wrong abspaths from
+    local _keys="(prefix|exec_prefix|libdir|includedir)"
+    # current abspath root
+    local _root
+    _root=$(cygpath -m "$LOCALDESTDIR")
+    # find .pc files with Windows abspaths
+    grep -ElZR "${_keys}=[^/$].*" "$LOCALDESTDIR"/{lib,share}/pkgconfig | \
+        # find those with a different abspath than the current
+        xargs -0r grep -LZ "$_root" | \
+        # replace with current abspath
+        xargs -0r sed -ri "s;${_keys}=.*$LOCALDESTDIR;\1=$_root;g"
 }
 
 grep_or_sed() {
@@ -2263,8 +2200,8 @@ grep_or_sed() {
     local sed_files=("$grep_file")
     [[ -n $1 ]] && sed_files=("$@")
 
-    /usr/bin/grep -q -- "$grep_re" "$grep_file" ||
-        /usr/bin/sed -ri -- "$sed_re" "${sed_files[@]}"
+    grep -q -- "$grep_re" "$grep_file" ||
+        sed -ri -- "$sed_re" "${sed_files[@]}"
 }
 
 grep_and_sed() {
@@ -2276,43 +2213,25 @@ grep_and_sed() {
     local sed_files=("$grep_file")
     [[ -n $1 ]] && sed_files=("$@")
 
-    /usr/bin/grep -q -- "$grep_re" "$grep_file" &&
-        /usr/bin/sed -ri -- "$sed_re" "${sed_files[@]}"
+    grep -Eq -- "$grep_re" "$grep_file" &&
+        sed -Ei -- "$sed_re" "${sed_files[@]}"
 }
 
-compare_with_zeranoe() {
-    local comparison="${1:-builtin}"
-    local zeranoebase="https://ffmpeg.zeranoe.com/builds/readme"
-    local zeranoe32 zeranoe64
-    zeranoe32="$(curl -s "${zeranoebase}"/win32/static/ffmpeg-latest-win32-static-readme.txt |
-        sed -n '/Configuration/,/Libraries/{/\s*--/{s/\s*//gp}}' | sort)"
-    zeranoe64="$(curl -s "${zeranoebase}"/win64/static/ffmpeg-latest-win64-static-readme.txt |
-        sed -n '/Configuration/,/Libraries/{/\s*--/{s/\s*//gp}}' | sort)"
-    local localopts32=""
-    local localopts64=""
-    if [[ $comparison == "custom" ]]; then
-        local custom32="$LOCALBUILDDIR/ffmpeg_options_32bit.txt"
-        local custom64="$LOCALBUILDDIR/ffmpeg_options_64bit.txt"
-        local custom="$LOCALBUILDDIR/ffmpeg_options.txt"
-        [[ -f $custom32 ]] || custom32="$custom"
-        [[ -f $custom64 ]] || custom64="$custom"
-        if [[ -f $custom32 ]]; then
-            IFS=$'\n' read -d '' -r localopts32 < <(do_readoptionsfile "$custom32")
-        fi
-        if [[ -f $custom64 ]]; then
-            IFS=$'\n' read -d '' -r localopts64 < <(do_readoptionsfile "$custom64")
-        fi
+do_cmake_targets_error_to_warning() {
+    local cmake_dir="$MINGW_PREFIX/lib/cmake"
+    local -a targets_files
+    if [[ "$1" == *".cmake" ]]; then
+        targets_files=("$cmake_dir/$1")
     else
-        IFS=$'\r\n' read -d '' -r -a bat < /trunk/media-autobuild_suite.bat
-        localopts32="$(do_readbatoptions "ffmpeg_options_(builtin|basic|zeranoe)" | sort)"
-        localopts64="$localopts32"
+        local targets_base="$cmake_dir/$1/$1Targets"
+        targets_files=("$targets_base.cmake")
+        # Some packages export shared targets separately.
+        if [[ -f ${targets_base}_shared.cmake ]]; then
+            targets_files+=("${targets_base}_shared.cmake")
+        fi
     fi
-    echo "Missing options from zeranoe 32-bits in $comparison options:"
-    comm -23 <(echo "$zeranoe32") <(echo "$localopts32")
-    printf '\n'
-    echo "Missing options from zeranoe 64-bits in $comparison options:"
-    comm -23 <(echo "$zeranoe64") <(echo "$localopts64")
-    printf '\n'
+    sed -i 's;message(FATAL_ERROR "The imported target;message(WARNING "The imported target;' \
+        "${targets_files[@]}"
 }
 
 fix_cmake_crap_exports() {
@@ -2345,25 +2264,20 @@ fix_cmake_crap_exports() {
 
 verify_cuda_deps() {
     enabled cuda-sdk && do_removeOption --enable-cuda-sdk && do_addOption --enable-cuda-nvcc
-    if enabled_any libnpp cuda-nvcc && [[ $license != "nonfree" ]]; then
-        do_removeOption "--enable-(cuda-nvcc|libnpp)"
+    if enabled cuda-nvcc && [[ $license != "nonfree" ]]; then
+        do_removeOption "--enable-cuda-nvcc"
     fi
-    if enabled libnpp && [[ $bits == 32bit ]]; then
-        echo -e "${orange}libnpp is only supported in 64-bit.${reset}"
-        do_removeOption --enable-libnpp
-    fi
-    if enabled_any libnpp cuda-nvcc && [[ -z $CUDA_PATH || ! -d $CUDA_PATH ]]; then
+    if enabled cuda-nvcc && [[ -z $CUDA_PATH || ! -d $CUDA_PATH ]]; then
         echo -e "${orange}CUDA_PATH environment variable not set or directory does not exist.${reset}"
-        do_removeOption "--enable-(cuda-nvcc|libnpp)"
+        do_removeOption "--enable-cuda-nvcc"
     fi
-    if enabled libnpp && [[ ! -f "$CUDA_PATH/lib/x64/nppc.lib" ]]; then
-        do_removeOption --enable-libnpp
-    fi
-    if ! disabled cuda-llvm && do_pacman_install clang; then
+    if enabled cuda-llvm && do_pacman_install clang; then
         do_removeOption --enable-cuda-nvcc
     else
         do_removeOption --enable-cuda-llvm
-        do_addOption --disable-cuda-llvm
+        if ! disabled autodetect; then
+            do_addOption --disable-cuda-llvm
+        fi
     fi
     if enabled cuda-nvcc; then
         if ! get_cl_path; then
@@ -2375,7 +2289,7 @@ verify_cuda_deps() {
             do_removeOption --enable-cuda-nvcc
         fi
     fi
-    enabled_any libnpp cuda-nvcc || ! disabled cuda-llvm
+    enabled_any cuda-nvcc || ! disabled cuda-llvm
 }
 
 check_custom_patches() {
@@ -2402,12 +2316,12 @@ extra_script() {
         type "_${stage}_build" > /dev/null 2>&1; then
         pushd "${REPO_DIR}" > /dev/null 2>&1 || true
         do_print_progress "Running ${stage} build from ${vcsFolder}_extra.sh"
-        log -q "${stage}_build" "_${stage}_build"
+        log -n -p "${stage}_build" "_${stage}_build"
         popd > /dev/null 2>&1 || true
     elif type "_${stage}_${commandname}" > /dev/null 2>&1; then
         pushd "${REPO_DIR}" > /dev/null 2>&1 || true
         do_print_progress "Running ${stage} ${commandname} from ${vcsFolder}_extra.sh"
-        log -q "${stage}_${commandname}" "_${stage}_${commandname}"
+        log -n -p "${stage}_${commandname}" "_${stage}_${commandname}"
         popd > /dev/null 2>&1 || true
     fi
 }
@@ -2503,6 +2417,10 @@ create_extra_skeleton() {
 _pre_vcs() {
     # ref changes the branch/commit/tag that you want to clone
     ref=research
+
+    # Bypasses any patches that the suite applies, they will still get downloaded in case they want to be patched in some other form
+    # You need to delete the file again if you want to patch something yourself!
+    #touch "$(get_first_subdir -f)/do_not_patch"
 }
 
 # Commands to run before and after running cmake (do_cmake)
@@ -2524,7 +2442,7 @@ _pre_cmake(){
 }
 
 _post_cmake(){
-    # Run cmake directly with custom options. $LOCALDESTDIR refers to local64 or local32
+    # Run cmake directly with custom options. $LOCALDESTDIR refers to local64
     #cmake .. -G"Ninja" -DCMAKE_INSTALL_PREFIX="$LOCALDESTDIR" \
     #    -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang \
     #    -DBUILD_SHARED_LIBS=off -DENABLE_TOOLS=off
@@ -2648,16 +2566,4 @@ _post_install() {
 EOF
     printf '%s' "$script_file" > "${LOCALBUILDDIR}/${extraName}_extra.sh"
     echo "Created skeleton file ${LOCALBUILDDIR}/${extraName}_extra.sh"
-}
-
-# if you absolutely need to remove some of these,
-# add a "-e '!<hardcoded rule>'"  option
-# ex: "-e '!/recently_updated'"
-safe_git_clean() {
-    git clean -xfd \
-        -e "/build_successful*" \
-        -e "/recently_updated" \
-        -e '/custom_updated' \
-        -e '**/ab-suite.*.log' \
-        "${@}"
 }

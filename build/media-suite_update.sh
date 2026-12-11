@@ -1,18 +1,14 @@
 #!/bin/bash
-# shellcheck disable=SC2086
+# shellcheck disable=SC2086,SC1091
 
 while true; do
     case $1 in
-    --build32=*)
-        build32="${1#*=}"
-        shift
-        ;;
-    --build64=*)
-        build64="${1#*=}"
-        shift
-        ;;
     --update=*)
         update="${1#*=}"
+        shift
+        ;;
+    --CC=*)
+        CC="${1#*=}"
         shift
         ;;
     --)
@@ -27,8 +23,6 @@ while true; do
     esac
 done
 
-[[ "$(uname)" == *6.1* ]] && nargs="-n 4"
-
 # start suite update
 if [[ -d "/trunk/build" ]]; then
     cd "/trunk/build" || exit 1
@@ -36,8 +30,8 @@ else
     cd "$(cygpath -w /)../build" || exit 1
 fi
 [[ -f media-suite_helper.sh ]] && source media-suite_helper.sh
-
-do_pacman_remove -m mercurial
+[[ -f media-suite_deps.sh ]] && source media-suite_deps.sh
+[[ -f media-suite_deps_extra.sh ]] && source media-suite_deps_extra.sh
 
 # --------------------------------------------------
 # update suite
@@ -51,7 +45,7 @@ if [[ $update == "yes" ]]; then
     echo
 
     if [[ ! -d ../.git ]] && command -v git > /dev/null; then
-        if ! git clone "https://github.com/m-ab-s/media-autobuild_suite.git" ab-git; then
+        if ! git clone "${SOURCE_REPO_MABS:-https://github.com/m-ab-s/media-autobuild_suite.git}" ab-git; then
             git -C ab-git fetch
         fi
         cp -fr ab-git/.git ..
@@ -79,59 +73,94 @@ if [[ $update == "yes" ]]; then
     fi
 fi # end suite update
 
-# --------------------------------------------------
-# packet update system
-# --------------------------------------------------
-
-# remove buggy crap
-grep -q abrepo /etc/pacman.conf && sed -i '/abrepo/d' /etc/pacman.conf
-rm -f /etc/pacman.d/abrepo.conf
-
 echo
 echo "-------------------------------------------------------------------------------"
-echo "Updating pacman database..."
+echo "Updating pacman packages..."
 echo "-------------------------------------------------------------------------------"
 echo
 
 pacman -Sy --ask=20 --noconfirm
-{ pacman -Qqe | grep -q sed && pacman -Qqg base | pacman -D --asdeps - && pacman -D --asexplicit mintty flex; } > /dev/null
 do_unhide_all_sharedlibs
 
+overwrite=(--overwrite "/clang64/*" --overwrite "/ucrt64/*" --overwrite "/usr/*")
+# a -Su with any of these pending makes MSYS2's pacman kill all MSYS2 processes, this script included
+core_pkgs='^(bash|filesystem|mintty|msys2-runtime(-.*)?|pacman|pacman-mirrors)$'
+updates=()
+core_updates=()
+while read -r pkg _ _ _ ignored; do
+    [[ -z $pkg || $ignored == "[ignored]" ]] && continue
+    if [[ $pkg =~ $core_pkgs ]]; then
+        core_updates+=("$pkg")
+    else
+        updates+=("$pkg")
+    fi
+done < <(pacman -Qu 2> /dev/null)
+
+if ((${#updates[@]} + ${#core_updates[@]})); then
+    echo "-------------------------------------------------------------------------------"
+    echo "Updating msys2 system and installed packages..."
+    echo "-------------------------------------------------------------------------------"
+fi
+if ((${#core_updates[@]})); then
+    echo "${core_updates[*]}" > /build/update_core
+    ((${#updates[@]})) && pacman -S --noconfirm --needed "${overwrite[@]}" "${updates[@]}"
+else
+    # do an overall installation for potential downgrades
+    pacman -Suu --noconfirm "${overwrite[@]}"
+fi
+
+# -------------------------------------------------------------------------------
+# check packages
+# -------------------------------------------------------------------------------
+
+extract_pkg_prefix() (
+    . shell "$1"
+    echo "$MINGW_PACKAGE_PREFIX-"
+)
+
 if [[ -f /etc/pac-base.pk && -f /etc/pac-mingw.pk ]]; then
+    new=$(mktemp)
+    old=$(mktemp)
     echo
     echo "-------------------------------------------------------------------------------"
     echo "Checking pacman packages..."
     echo "-------------------------------------------------------------------------------"
     echo
-    printf -v new '%s\n' "$(tr -d '\r' < /etc/pac-base.pk)"
-    printf -v newmingw '%s\n' "$(tr -d '\r' < /etc/pac-mingw.pk)"
-    [[ -f /etc/pac-mingw-extra.pk ]] && printf -v newmingw '%s\n' "$newmingw" \
-        "$(tr -d '\r' < /etc/pac-mingw-extra.pk)"
-    [[ -f /etc/pac-msys-extra.pk ]] && printf -v newmsys '%s\n' "$(tr -d '\r' < /etc/pac-msys-extra.pk)"
-    new=$(echo -n "$new" | tr ' ' '\n' | sort -u)
-    newmingw=$(echo -n "$newmingw" | tr ' ' '\n' | sort -u)
-    newmsys=$(echo -n "$newmsys" | tr ' ' '\n' | sort -u)
-    for pkg in $newmingw; do
-        pkg=${pkg#mingw-w64-i686-}
-        pkg=${pkg#mingw-w64-x86_64-}
-        if [[ $build32 == "yes" ]] &&
-            pacman -Ss "mingw-w64-i686-$pkg" > /dev/null 2>&1; then
-            printf -v new '%b' "$new\\nmingw-w64-i686-$pkg"
-        fi
-        if [[ $build64 == "yes" ]] &&
-            pacman -Ss "mingw-w64-x86_64-$pkg" > /dev/null 2>&1; then
-            printf -v new '%b' "$new\\nmingw-w64-x86_64-$pkg"
-        fi
-    done
-    for pkg in $newmsys; do
-        pacman -Ss "^${pkg}$" > /dev/null 2>&1 && printf -v new '%b' "$new\\n$pkg"
-    done
-    old=$(pacman -Qqe | sort)
-    new=$(sort -u <<< "$new")
-    install=$(diff --changed-group-format='%>' --unchanged-group-format='' <(echo "$old") <(echo "$new"))
-    uninstall=$(diff --changed-group-format='%<' --unchanged-group-format='' <(echo "$old") <(echo "$new"))
+    case $CC in
+    *clang) prefix=$(extract_pkg_prefix clang64) ;;
+    *) prefix=$(extract_pkg_prefix ucrt64) ;;
+    esac
+    {
+        pacman -Sgg | sed 's/^/G /'
+        pacman -Slq | sed 's/^/P /'
+        sed "s/\r$//;/^\s*$/d;s/^/W $prefix/" /etc/pac-mingw.pk /etc/pac-mingw-extra.pk 2> /dev/null
+        sed 's/\r$//;/^\s*$/d;s/^/W /' /etc/pac-base.pk /etc/pac-msys-extra.pk 2> /dev/null
+    } | awk '
+        $1 == "G" { members[$2] = members[$2] " " $3; next }
+        $1 == "P" { known[$2] = 1; next }
+        $1 == "W" {
+            if ($2 in members) {
+                n = split(members[$2], pkgs, " ")
+                for (i = 1; i <= n; i++) print pkgs[i]
+            } else if ($2 in known) print $2
+            else print "Package " $2 " was not found in the repos, skipping it." > "/dev/stderr"
+        }' | LC_ALL=C sort -u > "$new"
+    pacman -Qqe | LC_ALL=C sort -u > "$old"
+    mapfile -t install < <(LC_ALL=C comm -13 "$old" "$new")
+    mapfile -t uninstall < <(LC_ALL=C comm -23 "$old" "$new")
 
-    if [[ -n $uninstall ]]; then
+    if ((${#install[@]})); then
+        mapfile -t missing < <(pacman -Qq | LC_ALL=C sort -u | LC_ALL=C comm -13 - "$new")
+        if ((${#missing[@]})); then
+            echo "You're missing some packages!"
+            echo "Proceeding with installation..."
+            pacman -S --noconfirm --needed "${missing[@]}"
+        fi
+        pacman -D --asexplicit "${install[@]}" > /dev/null
+    fi
+    ((${#uninstall[@]})) && pacman --noconfirm -D --asdeps "${uninstall[@]}" > /dev/null
+    mapfile -t orphans < <(pacman -Qqdtt)
+    if [[ ${#orphans[@]} -gt 0 ]]; then
         echo
         echo "-------------------------------------------------------------------------------"
         echo "You have more packages than needed!"
@@ -139,35 +168,22 @@ if [[ -f /etc/pac-base.pk && -f /etc/pac-mingw.pk ]]; then
         echo "-------------------------------------------------------------------------------"
         echo
         echo "Remove:"
-        echo "$uninstall"
+        printf '%s\n' "${orphans[@]}"
         while true; do
-            read -r -p "remove packs [y/n]? " yn
+            read -r -p "remove packs [y/n]? " yn || break
             case $yn in
             [Yy]*)
-                for pkg in $uninstall; do
-                    {
-                        pacman -Rs --noconfirm --ask 20 "$pkg" >&2 2> /dev/null
-                        pacman -Qs "^${pkg}$" && pacman -D --noconfirm --ask 20 --asdeps "$pkg"
-                    } > /dev/null
-                done
+                pacman -Rns --noconfirm "${orphans[@]}"
                 break
                 ;;
             [Nn]*)
-                pacman --noconfirm -D --asdeps $uninstall
                 break
                 ;;
             *) echo "Please answer yes or no" ;;
             esac
         done
     fi
-    if [[ -n $install ]]; then
-        echo "You're missing some packages!"
-        echo "Proceeding with installation..."
-        xargs $nargs pacman -Sw --noconfirm --ask 20 --needed <<< "$install"
-        xargs $nargs pacman -S --noconfirm --ask 20 --needed <<< "$install"
-        pacman -D --asexplicit $install
-    fi
-    rm -f /etc/pac-{base,mingw}.pk
+    rm -f /etc/pac-{base,mingw}.pk "$new" "$old"
 fi
 
 if [[ -d "/trunk" ]]; then
@@ -175,34 +191,6 @@ if [[ -d "/trunk" ]]; then
 else
     cd_safe "$(cygpath -w /).."
 fi
-
-if command -v rustup &> /dev/null; then
-    echo "Updating rust..."
-    rustup update
-fi
-
-# --------------------------------------------------
-# packet msys2 system
-# --------------------------------------------------
-
-have_updates="$(pacman -Qu | grep -v ignored]$ | cut -d' ' -f1)"
-if [[ -n $have_updates ]]; then
-    echo "-------------------------------------------------------------------------------"
-    echo "Updating msys2 system and installed packages..."
-    echo "-------------------------------------------------------------------------------"
-    /usr/bin/grep -Eq '^(pacman|bash|msys2-runtime)$' <<< "$have_updates" &&
-        touch /build/update_core &&
-        have_updates="$(/usr/bin/grep -Ev '^(pacman|bash|msys2-runtime)$' <<< "$have_updates")"
-    xargs $nargs pacman -S --noconfirm --ask 20 --overwrite "/mingw64/*" \
-        --overwrite "/mingw32/*" --overwrite "/usr/*" <<< "$have_updates"
-fi
-
-[[ ! -s /usr/ssl/certs/ca-bundle.crt ]] &&
-    pacman -S --noconfirm --ask 20 --asdeps ca-certificates
-
-# do a final overall installation for potential downgrades
-pacman -Syuu --noconfirm --ask 20 --overwrite "/mingw64/*" \
-    --overwrite "/mingw32/*" --overwrite "/usr/*"
 
 do_hide_all_sharedlibs
 
